@@ -149,11 +149,10 @@ namespace Filmorez
             }
             string graph = g.ToString().TrimEnd('\n', ';');
             graph = graph.Replace(vout + ";", vout + ";");
-            File.WriteAllText(System.IO.Path.Combine(work, "graph.txt"), graph, new UTF8Encoding(false));
 
             var args = new List<string> { "-hide_banner", "-nostdin", "-y" };
             args.AddRange(inputs);
-            args.AddRange(new[] { "-filter_complex_script", "graph.txt", "-map", vout });
+            args.AddRange(new[] { "-filter_complex", graph.Replace("\r", "").Replace("\n", ""), "-map", vout });   // inline: -filter_complex_script удалён в ffmpeg 8
             if (aout != null) args.AddRange(new[] { "-map", aout });
             string enc = Encoder(s.Encoder);
             Log.W("  кодирование: " + (enc == "cpu" ? "процессор (x264)" : "видеокарта (" + enc + ")"));
