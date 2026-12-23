@@ -33,6 +33,10 @@ namespace Filmorez
         public double CaptionSize = 5.8;       // размер шрифта, % высоты кадра
         public double CaptionOutline = 0.30;   // толщина обводки, % высоты
         public string CaptionFont = "Montserrat ExtraBold";
+        public bool CaptionAnim = true;        // как в образце: буквы плавно "раздвигаются" при появлении плашки
+        public double AnimSeconds = 0.55;      // длительность анимации
+        public double AnimShrink = 0.21;       // насколько плашка уже в первый кадр (0.21 = на 21%)
+        public bool Atmosphere = false;        // кино-атмосфера: виньетка, зерно, чуть контраста
 
         // Кадр
         public int Width = 720;                // как в образце: 3:4

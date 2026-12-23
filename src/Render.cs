@@ -105,6 +105,7 @@ namespace Filmorez
             else v += "scale=" + W + ":" + H + ":force_original_aspect_ratio=increase:flags=lanczos,crop=" + W + ":" + H;
             v += ",setsar=1,fps=" + fps + ",format=yuv420p";
             if (s.Sharpen) v += ",unsharp=5:5:0.6:5:5:0.0";
+            if (s.Atmosphere) v += ",eq=contrast=1.04:saturation=1.05,vignette=PI/5,noise=alls=6:allf=t";
             v += ",trim=end_frame=" + N + ",setpts=PTS-STARTPTS";
             if (hasAss) v += ",ass=captions.ass:fontsdir=fonts";
             g.Append(v + "[vs];\n");

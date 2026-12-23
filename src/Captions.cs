@@ -78,7 +78,18 @@ namespace Filmorez
             sb.Append("[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n");
             int y = (int)Math.Round(H * s.CaptionY / 100.0);
             foreach (Cue c in cues)
-                sb.Append("Dialogue: 0," + T(c.S) + "," + T(c.E) + ",Main,,0,0,0,,{\\an5\\pos(" + (W / 2) + "," + y + ")}" + c.Text + "\n");
+            {
+                string anim = "";
+                if (s.CaptionAnim)
+                {
+                    int n = 0; foreach (string line in c.Text.Split(new[] { "\\N" }, StringSplitOptions.None)) n = Math.Max(n, line.Length);
+                    double sp1 = Math.Round(size * 0.04, 1), w1 = n * 0.65 * size;
+                    double sp0 = n > 1 ? sp1 - s.AnimShrink * w1 / (n - 1) / 1.12 : sp1;
+                    int ms = (int)(s.AnimSeconds * 1000);
+                    anim = string.Format(CultureInfo.InvariantCulture, "\\fsp{0:0.##}\\t(0,{1},0.45,\\fsp{2:0.##})", sp0, ms, sp1);
+                }
+                sb.Append("Dialogue: 0," + T(c.S) + "," + T(c.E) + ",Main,,0,0,0,,{\\an5\\pos(" + (W / 2) + "," + y + ")" + anim + "}" + c.Text + "\n");
+            }
             return sb.ToString();
         }
     }

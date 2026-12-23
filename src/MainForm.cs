@@ -12,7 +12,7 @@ namespace Filmorez
     {
         readonly Settings _s;
         ListBox _files; TextBox _out, _log; ComboBox _fmt, _mode, _lang;
-        NumericUpDown _clips, _len; CheckBox _cap, _track, _banner; TextBox _bannerPath;
+        NumericUpDown _clips, _len; CheckBox _cap, _track, _banner, _anim, _atm; TextBox _bannerPath;
         Button _go, _stop; ProgressBar _bar; Label _status;
         Thread _worker;
 
@@ -27,7 +27,7 @@ namespace Filmorez
         {
             _s = s;
             Text = "Filmorez - ролики из фильмов";
-            ClientSize = new Size(640, 640); MinimumSize = new Size(560, 600);
+            ClientSize = new Size(640, 680); MinimumSize = new Size(560, 640);
             Font = new Font("Segoe UI", 9.5f); StartPosition = FormStartPosition.CenterScreen;
             AllowDrop = true; DragEnter += OnDragEnter; DragDrop += OnDrop;
 
@@ -56,6 +56,9 @@ namespace Filmorez
             _cap = new CheckBox { Text = "Субтитры (по 1-3 слова, по центру)", Left = 12, Top = y, Width = 300, Checked = _s.Captions };
             _track = new CheckBox { Text = "Следить за героем в кадре", Left = 330, Top = y, Width = 290, Checked = _s.Track };
             y += 28;
+            _anim = new CheckBox { Text = "Анимация текста (как в образце)", Left = 12, Top = y, Width = 300, Checked = _s.CaptionAnim };
+            _atm = new CheckBox { Text = "Кино-атмосфера: виньетка, зерно", Left = 330, Top = y, Width = 290, Checked = _s.Atmosphere };
+            y += 28;
             _banner = new CheckBox { Text = "Баннер посреди ролика, папка:", Left = 12, Top = y, Width = 230, Checked = _s.BannerPath != "off" };
             _bannerPath = new TextBox { Left = 245, Top = y, Width = 285, Text = _s.BannerPath == "off" ? "" : _s.BannerPath, Anchor = AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Top };
             var bb = new Button { Text = "...", Left = 540, Top = y - 1, Width = 40, Anchor = AnchorStyles.Right | AnchorStyles.Top };
@@ -75,7 +78,7 @@ namespace Filmorez
             _bar = new ProgressBar { Left = 12, Top = y, Width = 616, Height = 20, Maximum = 1000, Anchor = AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Top };
             _status = new Label { Left = 12, Top = y + 24, Width = 616, Text = "Готов", Anchor = AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Top };
             _log = new TextBox { Left = 12, Top = y + 48, Width = 616, Height = ClientSize.Height - y - 60, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, Anchor = AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Top | AnchorStyles.Bottom };
-            Controls.AddRange(new Control[] { top, _files, add, clr, _fmt, _mode, _lang, _cap, _track, _banner, _bannerPath, bb, _out, ob, hint, _go, _stop, open, _bar, _status, _log });
+            Controls.AddRange(new Control[] { top, _files, add, clr, _fmt, _mode, _lang, _cap, _track, _anim, _atm, _banner, _bannerPath, bb, _out, ob, hint, _go, _stop, open, _bar, _status, _log });
             foreach (string f in files) AddFile(f);
             Log.Sink = delegate(string line) { Ui(delegate { _log.AppendText(line + "\r\n"); }); };
         }
@@ -108,7 +111,7 @@ namespace Filmorez
             var s = _s.Clone();
             s.Width = Sizes[_fmt.SelectedIndex][0]; s.Height = Sizes[_fmt.SelectedIndex][1];
             s.Mode = ModeKeys[_mode.SelectedIndex]; s.Clips = (int)_clips.Value; s.ClipSeconds = (double)_len.Value;
-            s.Language = LangKeys[_lang.SelectedIndex]; s.Captions = _cap.Checked; s.Track = _track.Checked;
+            s.Language = LangKeys[_lang.SelectedIndex]; s.Captions = _cap.Checked; s.Track = _track.Checked; s.CaptionAnim = _anim.Checked; s.Atmosphere = _atm.Checked;
             s.OutputDir = _out.Text.Trim(); s.BannerPath = _banner.Checked ? _bannerPath.Text.Trim() : "off";
             try { s.Save(Program.IniPath); } catch (Exception) { }
             var films = new List<string>(); foreach (object o in _files.Items) films.Add((string)o);
