@@ -1,0 +1,5 @@
+bin/
+obj/
+*.part
+filmorez.ini
+tools/

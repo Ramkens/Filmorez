@@ -1,0 +1,246 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.IO.Compression;
+using System.Net;
+using System.Text;
+using System.Text.RegularExpressions;
+
+namespace Filmorez
+{
+    public static class Log
+    {
+        public static Action<string> Sink = delegate(string s) { Console.WriteLine(s); };
+        public static void W(string s) { Sink(s); }
+    }
+
+    public class MediaInfo
+    {
+        public double Duration;
+        public int Width, Height;
+        public double Fps = 25;
+        public bool HasAudio, HasVideo;
+        public string VideoCodec = "";
+    }
+
+    public class Cancel { public volatile bool Requested; }
+
+    /// <summary>Поиск и автоскачивание ffmpeg, whisper и модели; запуск процессов.</summary>
+    public static class Tools
+    {
+        public static readonly string AppDir = AppDomain.CurrentDomain.BaseDirectory;
+        public static string Ffmpeg, Whisper, Model, FontsDir;
+        public static Cancel Cancel = new Cancel();
+        static readonly List<Process> Running = new List<Process>();
+
+        public static bool Windows { get { return Path.DirectorySeparatorChar == '\\'; } }
+        public static string F(double v) { return v.ToString("0.######", CultureInfo.InvariantCulture); }
+
+        static string Find(string name)
+        {
+            foreach (string d in new[] { AppDir, Path.Combine(AppDir, "tools"), Path.Combine(Path.Combine(AppDir, "tools"), "whisper") })
+            { string c = Path.Combine(d, name); if (File.Exists(c)) return c; }
+            foreach (string d in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator))
+            {
+                try { if (d.Trim().Length == 0) continue; string c = Path.Combine(d.Trim(), name); if (File.Exists(c)) return c; }
+                catch (ArgumentException) { }
+            }
+            return null;
+        }
+
+        /// <summary>Находит инструменты; недостающее на Windows скачивает само.</summary>
+        public static void Prepare(Settings s, bool needAsr)
+        {
+            try { ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072 | (SecurityProtocolType)768; } catch (Exception) { }
+            string tools = Path.Combine(AppDir, "tools");
+            string env = Environment.GetEnvironmentVariable("FILMOREZ_FFMPEG");
+            Ffmpeg = !string.IsNullOrEmpty(env) && File.Exists(env) ? env : Find(Windows ? "ffmpeg.exe" : "ffmpeg");
+            if (Ffmpeg == null)
+            {
+                if (!Windows) throw new Exception("ffmpeg не найден. Установи его: sudo apt install ffmpeg");
+                Directory.CreateDirectory(tools);
+                Log.W("Скачиваю ffmpeg (один раз, ~80 МБ)...");
+                string zip = Path.Combine(tools, "ffmpeg.zip");
+                Download("https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip", zip);
+                string tmp = Path.Combine(tools, "ff_tmp");
+                if (Directory.Exists(tmp)) Directory.Delete(tmp, true);
+                ZipFile.ExtractToDirectory(zip, tmp);
+                foreach (string f in Directory.GetFiles(tmp, "ffmpeg.exe", SearchOption.AllDirectories)) { File.Copy(f, Path.Combine(tools, "ffmpeg.exe"), true); break; }
+                Directory.Delete(tmp, true); File.Delete(zip);
+                Ffmpeg = Path.Combine(tools, "ffmpeg.exe");
+            }
+            FontsDir = Path.Combine(AppDir, "fonts");
+            if (!Directory.Exists(FontsDir)) FontsDir = null;
+            if (!needAsr) return;
+            Whisper = Find(Windows ? "whisper-cli.exe" : "whisper-cli") ?? Find(Windows ? "main.exe" : "whisper-cpp");
+            if (Whisper == null && Windows) Whisper = DownloadWhisper(tools);
+            string mname = "ggml-" + s.WhisperModel + ".bin";
+            Model = Find(mname);
+            if (Model == null && Whisper != null)
+            {
+                Directory.CreateDirectory(tools);
+                Log.W("Скачиваю модель распознавания речи " + s.WhisperModel + " (один раз)...");
+                string dst = Path.Combine(tools, mname);
+                try { Download("https://huggingface.co/ggerganov/whisper.cpp/resolve/main/" + mname, dst); Model = dst; }
+                catch (Exception e) { Log.W("Модель не скачалась: " + e.Message); }
+            }
+        }
+
+        static string DownloadWhisper(string tools)
+        {
+            Directory.CreateDirectory(tools);
+            string dir = Path.Combine(tools, "whisper");
+            string[] urls = {
+                "https://github.com/ggml-org/whisper.cpp/releases/latest/download/whisper-bin-x64.zip",
+                "https://github.com/ggml-org/whisper.cpp/releases/download/v1.8.2/whisper-bin-x64.zip",
+                "https://github.com/ggml-org/whisper.cpp/releases/download/v1.7.6/whisper-bin-x64.zip" };
+            foreach (string u in urls)
+            {
+                try
+                {
+                    Log.W("Скачиваю распознавание речи (whisper.cpp)...");
+                    string zip = Path.Combine(tools, "whisper.zip");
+                    Download(u, zip);
+                    string tmp = Path.Combine(tools, "wh_tmp");
+                    if (Directory.Exists(tmp)) Directory.Delete(tmp, true);
+                    ZipFile.ExtractToDirectory(zip, tmp);
+                    string exe = null;
+                    foreach (string n in new[] { "whisper-cli.exe", "main.exe" })
+                    { string[] f = Directory.GetFiles(tmp, n, SearchOption.AllDirectories); if (f.Length > 0) { exe = f[0]; break; } }
+                    if (exe == null) throw new Exception("в архиве нет whisper-cli.exe");
+                    if (Directory.Exists(dir)) Directory.Delete(dir, true);
+                    Directory.CreateDirectory(dir);
+                    foreach (string f in Directory.GetFiles(Path.GetDirectoryName(exe))) File.Copy(f, Path.Combine(dir, Path.GetFileName(f)), true);
+                    Directory.Delete(tmp, true); File.Delete(zip);
+                    return Path.Combine(dir, Path.GetFileName(exe));
+                }
+                catch (Exception e) { Log.W("Не вышло (" + e.Message + "), пробую другой адрес"); }
+            }
+            return null;
+        }
+
+        static void Download(string url, string dst)
+        {
+            string part = dst + ".part";
+            using (var wc = new WebClient())
+            {
+                wc.Headers[HttpRequestHeader.UserAgent] = "Filmorez";
+                wc.DownloadFile(url, part);
+            }
+            if (File.Exists(dst)) File.Delete(dst);
+            File.Move(part, dst);
+        }
+
+        // ---------- запуск процессов ----------
+
+        public static string Q(string a)
+        {
+            if (a.Length > 0 && Regex.IsMatch(a, @"^[A-Za-z0-9._:/\\=+\-]+$")) return a;
+            return "\"" + a.Replace("\"", "\\\"") + "\"";
+        }
+
+        static Process Start(string exe, IEnumerable<string> args, string cwd, bool redirectOut)
+        {
+            var sb = new StringBuilder();
+            foreach (string a in args) { if (sb.Length > 0) sb.Append(' '); sb.Append(Q(a)); }
+            var psi = new ProcessStartInfo(exe, sb.ToString());
+            psi.UseShellExecute = false; psi.CreateNoWindow = true;
+            psi.RedirectStandardError = true; psi.RedirectStandardOutput = redirectOut;
+            if (!string.IsNullOrEmpty(cwd)) psi.WorkingDirectory = cwd;
+            var p = Process.Start(psi);
+            lock (Running) Running.Add(p);
+            return p;
+        }
+
+        static void Done(Process p) { lock (Running) Running.Remove(p); }
+
+        public static void KillAll()
+        {
+            Cancel.Requested = true;
+            lock (Running) foreach (Process p in Running) { try { p.Kill(); } catch (Exception) { } }
+        }
+
+        static readonly Regex TimeRe = new Regex(@"time=(\d+):(\d+):(\d+(?:\.\d+)?)", RegexOptions.Compiled);
+
+        /// <summary>Запуск с чтением stderr целиком. onProgress получает секунды из строки time=.</summary>
+        public static int Run(string exe, IEnumerable<string> args, string cwd, out string err, Action<double> onProgress)
+        {
+            if (Cancel.Requested) throw new OperationCanceledException();
+            Process p = Start(exe, args, cwd, false);
+            var sb = new StringBuilder();
+            var buf = new char[4096];
+            var rd = p.StandardError;
+            var line = new StringBuilder();
+            int n;
+            while ((n = rd.Read(buf, 0, buf.Length)) > 0)
+            {
+                sb.Append(buf, 0, n);
+                if (onProgress != null)
+                {
+                    line.Append(buf, 0, n);
+                    string cur = line.ToString();
+                    Match m = null;
+                    foreach (Match mm in TimeRe.Matches(cur)) m = mm;
+                    if (m != null)
+                    {
+                        onProgress(int.Parse(m.Groups[1].Value) * 3600 + int.Parse(m.Groups[2].Value) * 60 + double.Parse(m.Groups[3].Value, CultureInfo.InvariantCulture));
+                        line.Length = 0;
+                    }
+                    else if (line.Length > 2000) line.Remove(0, 1000);
+                }
+            }
+            p.WaitForExit();
+            Done(p);
+            if (Cancel.Requested) throw new OperationCanceledException();
+            err = sb.ToString();
+            return p.ExitCode;
+        }
+
+        /// <summary>Запуск ffmpeg с чтением бинарного stdout кусками (звук, кадры для анализа).</summary>
+        public static void Stream(IEnumerable<string> args, Action<byte[], int> onData)
+        {
+            Process p = Start(Ffmpeg, args, null, true);
+            p.ErrorDataReceived += delegate { };
+            var errTask = new System.Threading.Thread(delegate() { try { p.StandardError.ReadToEnd(); } catch (Exception) { } });
+            errTask.IsBackground = true; errTask.Start();
+            var buf = new byte[1 << 16];
+            var s = p.StandardOutput.BaseStream;
+            int n;
+            while ((n = s.Read(buf, 0, buf.Length)) > 0)
+            {
+                if (Cancel.Requested) { try { p.Kill(); } catch (Exception) { } break; }
+                onData(buf, n);
+            }
+            p.WaitForExit(); Done(p);
+            if (Cancel.Requested) throw new OperationCanceledException();
+        }
+
+        public static MediaInfo Probe(string file)
+        {
+            string err;
+            Run(Ffmpeg, new[] { "-hide_banner", "-nostdin", "-i", file }, null, out err, null);
+            var mi = new MediaInfo();
+            Match m = Regex.Match(err, @"Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)");
+            if (m.Success) mi.Duration = int.Parse(m.Groups[1].Value) * 3600 + int.Parse(m.Groups[2].Value) * 60 + double.Parse(m.Groups[3].Value, CultureInfo.InvariantCulture);
+            foreach (string l in err.Split('\n'))
+            {
+                if (l.Contains("Audio:") && l.Contains("Stream #")) mi.HasAudio = true;
+                if (l.Contains("Video:") && l.Contains("Stream #") && !mi.HasVideo && !l.Contains("attached pic"))
+                {
+                    mi.HasVideo = true;
+                    Match v = Regex.Match(l, @"Video:\s*([\w]+)");
+                    if (v.Success) mi.VideoCodec = v.Groups[1].Value;
+                    Match d = Regex.Match(l, @"[ ,](\d{2,5})x(\d{2,5})");
+                    if (d.Success) { mi.Width = int.Parse(d.Groups[1].Value); mi.Height = int.Parse(d.Groups[2].Value); }
+                    Match sar = Regex.Match(l, @"SAR (\d+):(\d+)");
+                    if (sar.Success) { double a = double.Parse(sar.Groups[1].Value), b = double.Parse(sar.Groups[2].Value); if (a > 0 && b > 0 && Math.Abs(a / b - 1) > 0.01) mi.Width = (int)Math.Round(mi.Width * a / b); }
+                    Match fps = Regex.Match(l, @"([\d.]+) fps");
+                    if (fps.Success) mi.Fps = double.Parse(fps.Groups[1].Value, CultureInfo.InvariantCulture);
+                }
+            }
+            return mi;
+        }
+    }
+}
