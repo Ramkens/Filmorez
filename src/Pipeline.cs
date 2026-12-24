@@ -33,7 +33,7 @@ namespace Filmorez
 
                 List<Clip> clips = new List<Clip>();
                 if (s.RangeStart >= 0)
-                    clips.Add(new Clip { Start = s.RangeStart, End = Math.Min(mi.Duration, s.RangeEnd > s.RangeStart ? s.RangeEnd : s.RangeStart + s.ClipSeconds), Why = "вручную" });
+                    clips.Add(new Clip { Start = s.RangeStart, End = Math.Min(mi.Duration, s.RangeEnd > s.RangeStart ? s.RangeEnd : s.RangeStart + (s.ClipSeconds > 0 ? s.ClipSeconds : 120)), Why = "вручную" });
                 else if (mi.HasAudio)
                 {
                     if (status != null) status("Слушаю фильм, ищу лучшие моменты...");
@@ -44,7 +44,8 @@ namespace Filmorez
                 else
                 {
                     double t = Math.Min(s.SkipStart, mi.Duration * 0.05);
-                    for (int i = 0; i < s.Clips && t + 10 < mi.Duration; i++, t += s.ClipSeconds) clips.Add(new Clip { Start = t, End = Math.Min(mi.Duration, t + s.ClipSeconds), Why = "без звука" });
+                    double cl = s.ClipSeconds > 0 ? s.ClipSeconds : 120;
+                    for (int i = 0; i < s.Clips && t + 10 < mi.Duration; i++, t += cl) clips.Add(new Clip { Start = t, End = Math.Min(mi.Duration, t + cl), Why = "без звука" });
                 }
                 if (clips.Count == 0) throw new Exception("Не нашёл подходящих кусков");
                 Log.W("Найдено роликов: " + clips.Count);

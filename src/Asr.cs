@@ -26,23 +26,40 @@ namespace Filmorez
                 return new List<Word>();
             }
             string wav = Path.Combine(tmp, "speech.wav");
-            string err;
+            string err0;
             Tools.Run(Tools.Ffmpeg, new[] { "-hide_banner", "-nostdin", "-y", "-v", "error", "-ss", Tools.F(start), "-t", Tools.F(len), "-i", src,
-                "-map", "0:a:0", "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", wav }, null, out err, null);
+                "-map", "0:a:0", "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", wav }, null, out err0, null);
             string prefix = Path.Combine(tmp, "words");
-            var args = new List<string> { "-pp", "-m", Tools.Model, "-f", wav, "-ml", "1", "-sow", "-oj", "-of", prefix, "-t", Math.Max(2, Environment.ProcessorCount - 1).ToString() };
-            args.AddRange(new[] { "-l", s.Language });
-            Log.W("  распознаю речь (" + s.WhisperModel + ")...");
-            int lastPct = -10; var sw = System.Diagnostics.Stopwatch.StartNew();
-            int code = Tools.Run(Tools.Whisper, args, Path.GetDirectoryName(Tools.Whisper), out err, null, delegate(string chunk)
+            string threads = Math.Min(12, Math.Max(4, Environment.ProcessorCount - 1)).ToString();
+            Func<bool, List<string>> mk = delegate(bool fast)
             {
-                foreach (Match pm in Regex.Matches(chunk, @"progress\s*=\s*(\d+)%"))
+                var a = new List<string> { "-m", Tools.Model, "-f", wav, "-ml", "1", "-sow", "-oj", "-of", prefix, "-t", threads, "-l", s.Language };
+                if (fast) a.AddRange(new[] { "-pp", "-bs", "1", "-nf" });      // жадный разбор вместо beam=5 и без повторов при сомнении: в разы быстрее
+                return a;
+            };
+            var tries = new List<KeyValuePair<string, List<string>>>();
+            if (Tools.WhisperGpu != null) tries.Add(new KeyValuePair<string, List<string>>(Tools.WhisperGpu, mk(true)));
+            tries.Add(new KeyValuePair<string, List<string>>(Tools.Whisper, mk(true)));
+            tries.Add(new KeyValuePair<string, List<string>>(Tools.Whisper, mk(false)));
+            string err = "";
+            foreach (var tr in tries)
+            {
+                try { if (File.Exists(prefix + ".json")) File.Delete(prefix + ".json"); } catch (Exception) { }
+                Log.W("  распознаю речь (" + s.WhisperModel + (tr.Key == Tools.WhisperGpu ? ", видеокарта" : ", процессор") + ")...");
+                int lastPct = -10; var sw = System.Diagnostics.Stopwatch.StartNew();
+                int code = Tools.Run(tr.Key, tr.Value, Path.GetDirectoryName(tr.Key), out err, null, delegate(string chunk)
                 {
-                    int pct = int.Parse(pm.Groups[1].Value);
-                    if (pct >= lastPct + 10) { lastPct = pct; Log.W("  речь: " + pct + "% (прошло " + (int)sw.Elapsed.TotalSeconds + " с)"); }
-                }
-            });
-            if (code != 0 || !File.Exists(prefix + ".json")) { Log.W("  whisper завершился с ошибкой: " + Tail(err)); return new List<Word>(); }
+                    foreach (Match pm in Regex.Matches(chunk, @"progress\s*=\s*(\d+)%"))
+                    {
+                        int pct = int.Parse(pm.Groups[1].Value);
+                        if (pct >= lastPct + 10) { lastPct = pct; Log.W("  речь: " + pct + "% (прошло " + (int)sw.Elapsed.TotalSeconds + " с)"); }
+                    }
+                });
+                if (code == 0 && File.Exists(prefix + ".json")) { Log.W("  речь готова за " + (int)sw.Elapsed.TotalSeconds + " с"); break; }
+                Log.W("  не получилось: " + Tail(err));
+                if (tr.Key == Tools.WhisperGpu) Log.W("  пробую на процессоре");
+            }
+            if (!File.Exists(prefix + ".json")) return new List<Word>();
             return FromWhisperJson(File.ReadAllText(prefix + ".json", Encoding.UTF8));
         }
 

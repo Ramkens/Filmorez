@@ -59,7 +59,8 @@ namespace Filmorez
         /// <summary>Подбор кусков: auto/dialog/loud - лучшие окна, all - весь фильм подряд.</summary>
         public List<Clip> Plan(Settings s)
         {
-            double L = s.ClipSeconds, dur = Dur;
+            bool auto = s.ClipSeconds <= 0;
+            double L = auto ? 120 : s.ClipSeconds, dur = Dur;
             double skipS = Math.Min(s.SkipStart, dur * 0.05), skipE = Math.Min(s.SkipEnd, dur * 0.08);
             if (dur < L + 20) { L = Math.Max(10, dur - 1); skipS = 0; skipE = 0; }
             var res = new List<Clip>();
@@ -102,8 +103,37 @@ namespace Filmorez
                 if (ok) res.Add(c);
             }
             res.Sort(delegate(Clip x, Clip y) { return x.Start.CompareTo(y.Start); });
+            if (auto)
+                for (int i = 0; i < res.Count; i++)
+                {
+                    double limit = i + 1 < res.Count ? res[i + 1].Start - 2 : dur - skipE;
+                    res[i].End = Math.Min(BestEnd(res[i].Start), limit);
+                    if (res[i].End < res[i].Start + 40) res[i].End = Math.Min(res[i].Start + 60, dur);
+                }
             SnapAll(res, s);
             return res;
+        }
+
+        double Ratio(double a, double b)
+        {
+            int i0 = Math.Max(0, (int)(a / Step)), i1 = Math.Min(Act.Length, (int)(b / Step)); if (i1 <= i0) return 0;
+            int n = 0; for (int i = i0; i < i1; i++) if (Act[i]) n++;
+            return n / (double)(i1 - i0);
+        }
+
+        /// <summary>Конец ролика по смыслу: пауза, после которой действие стихает (конец сцены), в пределах 1-3 минут от начала.</summary>
+        double BestEnd(double start)
+        {
+            double bestE = -1, bestS = -1e9;
+            foreach (double[] q in Quiet)
+            {
+                if (q[1] - q[0] < 0.7) continue;
+                double e = q[0] + 0.3;
+                if (e < start + 60 || e > start + 180) continue;
+                double sc = (Ratio(e - 15, e) - Ratio(e, e + 15)) - 0.003 * Math.Abs(e - start - 120);
+                if (sc > bestS) { bestS = sc; bestE = e; }
+            }
+            return bestE > 0 ? bestE : SnapEnd(Math.Min(Dur, start + 120), 8);
         }
 
         void SnapAll(List<Clip> clips, Settings s)

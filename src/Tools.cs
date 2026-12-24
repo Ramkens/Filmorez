@@ -31,7 +31,7 @@ namespace Filmorez
     public static class Tools
     {
         public static readonly string AppDir = AppDomain.CurrentDomain.BaseDirectory;
-        public static string Ffmpeg, Whisper, Model, FontsDir;
+        public static string Ffmpeg, Whisper, WhisperGpu, Model, FontsDir;
         public static Cancel Cancel = new Cancel();
         static readonly List<Process> Running = new List<Process>();
 
@@ -76,6 +76,7 @@ namespace Filmorez
             if (!needAsr) return;
             Whisper = Find(Windows ? "whisper-cli.exe" : "whisper-cli") ?? Find(Windows ? "main.exe" : "whisper-cpp");
             if (Whisper == null && Windows) Whisper = DownloadWhisper(tools);
+            WhisperGpu = Windows ? PrepareGpu(tools) : null;
             string mname = "ggml-" + s.WhisperModel + ".bin";
             Model = Find(mname);
             if (Model == null && Whisper != null)
@@ -85,6 +86,40 @@ namespace Filmorez
                 string dst = Path.Combine(tools, mname);
                 try { Download("https://huggingface.co/ggerganov/whisper.cpp/resolve/main/" + mname, dst); Model = dst; }
                 catch (Exception e) { Log.W("Модель не скачалась: " + e.Message); }
+            }
+        }
+
+        /// <summary>Whisper на видеокарте (Vulkan: AMD/NVIDIA/Intel). Сборка лежит в релизе tools; не вышло - работаем на процессоре.</summary>
+        static string PrepareGpu(string tools)
+        {
+            try
+            {
+                string dir = Path.Combine(tools, "whisper-gpu"), exe = Path.Combine(dir, "whisper-cli.exe"), none = Path.Combine(tools, "whisper-gpu.none");
+                if (File.Exists(exe)) return exe;
+                if (File.Exists(none) && (DateTime.Now - File.GetLastWriteTime(none)).TotalDays < 3) return null;
+                if (!File.Exists(Path.Combine(Environment.SystemDirectory, "vulkan-1.dll"))) return null;
+                Directory.CreateDirectory(tools);
+                Log.W("Скачиваю ускорение речи на видеокарте (один раз)...");
+                string zip = Path.Combine(tools, "whisper-gpu.zip"), tmp = Path.Combine(tools, "wg_tmp");
+                try
+                {
+                    Download("https://github.com/Ramkens/Filmorez/releases/download/tools/whisper-vulkan-x64.zip", zip);
+                    if (Directory.Exists(tmp)) Directory.Delete(tmp, true);
+                    ZipFile.ExtractToDirectory(zip, tmp);
+                    string[] f = Directory.GetFiles(tmp, "whisper-cli.exe", SearchOption.AllDirectories);
+                    if (f.Length == 0) throw new Exception("нет whisper-cli.exe");
+                    if (Directory.Exists(dir)) Directory.Delete(dir, true);
+                    Directory.CreateDirectory(dir);
+                    foreach (string x in Directory.GetFiles(Path.GetDirectoryName(f[0]))) File.Copy(x, Path.Combine(dir, Path.GetFileName(x)), true);
+                    return exe;
+                }
+                finally { try { if (Directory.Exists(tmp)) Directory.Delete(tmp, true); if (File.Exists(zip)) File.Delete(zip); } catch (Exception) { } }
+            }
+            catch (Exception e)
+            {
+                Log.W("Ускорение на видеокарте недоступно (" + e.Message + ") - работаю на процессоре");
+                try { File.WriteAllText(Path.Combine(tools, "whisper-gpu.none"), "x"); } catch (Exception) { }
+                return null;
             }
         }
 

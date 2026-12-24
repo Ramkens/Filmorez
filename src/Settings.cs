@@ -10,13 +10,13 @@ namespace Filmorez
     /// <summary>Все настройки. Хранятся в filmorez.ini простыми строками "ключ=значение".</summary>
     public class Settings
     {
-        public int Version = 2;                // версия настроек (старые ini со слабой моделью/языком auto сбрасываются)
+        public int Version = 3;                // версия настроек (старые ini со слабой моделью/языком auto сбрасываются)
 
         // Что нарезать
         public string OutputDir = "";          // пусто = рядом с фильмом, папка "Filmorez"
         public string Mode = "auto";           // auto | dialog | loud | all
         public int Clips = 3;                  // сколько роликов вырезать (режим all игнорирует)
-        public double ClipSeconds = 170;       // длина ролика
+        public double ClipSeconds = 0;         // 0 = длину выбирает программа (1-3 мин, по смыслу сцены); число - принудительно
         public double RangeStart = -1;         // ручной диапазон (сек); -1 = подбирать автоматически
         public double RangeEnd = -1;
         public double SkipStart = 90;          // не брать начало фильма (заставка), сек
@@ -96,7 +96,7 @@ namespace Filmorez
                 try { f.SetValue(s, Convert.ChangeType(line.Substring(i + 1).Trim().Replace(Nl, '\n'), f.FieldType, CultureInfo.InvariantCulture)); }
                 catch (Exception) { }
             }
-            if (s.Version < 2) { var d = new Settings(); s.Language = d.Language; s.WhisperModel = d.WhisperModel; s.Track = true; s.Version = 2; }
+            if (s.Version < 3) { var d = new Settings(); if (s.Version < 2) { s.Language = d.Language; s.WhisperModel = d.WhisperModel; s.Track = true; } s.ClipSeconds = 0; s.Version = 3; }
             s.Sanitize();
             return s;
         }
@@ -123,7 +123,7 @@ namespace Filmorez
         {
             Width = Even(Clamp(Width, 240, 2160)); Height = Even(Clamp(Height, 240, 3840));
             Fps = Clamp(Fps, 15, 60); Clips = Clamp(Clips, 1, 100); Crf = Clamp(Crf, 10, 35);
-            ClipSeconds = Clamp(ClipSeconds, 10, 900); ZoomMax = Clamp(ZoomMax, 1, 3); FaceSize = Clamp(FaceSize, 0.12, 0.6); PunchIn = Clamp(PunchIn, 0, 0.3);
+            ClipSeconds = ClipSeconds <= 0 ? 0 : Clamp(ClipSeconds, 10, 900); ZoomMax = Clamp(ZoomMax, 1, 3); FaceSize = Clamp(FaceSize, 0.12, 0.6); PunchIn = Clamp(PunchIn, 0, 0.3);
             MaxWords = Clamp(MaxWords, 1, 6); MaxChars = Clamp(MaxChars, 6, 40); WrapChars = Clamp(WrapChars, 6, 40);
             CaptionY = Clamp(CaptionY, 5, 95); CaptionSize = Clamp(CaptionSize, 1.5, 9); CaptionOutline = Clamp(CaptionOutline, 0, 1.5);
             BannerAt = Clamp(BannerAt, 0, 100); BannerJitter = Clamp(BannerJitter, 0, 50); BannerWidth = Clamp(BannerWidth, 10, 100);

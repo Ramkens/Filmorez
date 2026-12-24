@@ -12,7 +12,7 @@ namespace Filmorez
     {
         readonly Settings _s;
         ListBox _files; TextBox _out, _log; ComboBox _fmt, _mode, _lang, _model;
-        NumericUpDown _clips, _len; CheckBox _cap, _track, _banner, _anim, _atm; TextBox _bannerPath;
+        NumericUpDown _clips; CheckBox _cap, _track, _banner, _anim, _atm; TextBox _bannerPath;
         Button _go, _stop; ProgressBar _bar; Label _status;
         Thread _worker;
 
@@ -49,8 +49,8 @@ namespace Filmorez
             _mode.SelectedIndex = Math.Max(0, Array.IndexOf(ModeKeys, _s.Mode));
             y += 32;
             Controls.Add(Lbl("Роликов:", 12, y + 3)); _clips = new NumericUpDown { Left = 110, Top = y, Width = 60, Minimum = 1, Maximum = 50, Value = _s.Clips };
-            Controls.Add(Lbl("длина, сек:", 190, y + 3)); _len = new NumericUpDown { Left = 270, Top = y, Width = 70, Minimum = 15, Maximum = 600, Value = (decimal)Math.Max(15, Math.Min(600, _s.ClipSeconds)) };
-            Controls.Add(_clips); Controls.Add(_len);
+            Controls.Add(Lbl("Длина каждого ролика подбирается сама (1-3 минуты, по смыслу сцены)", 190, y + 3));
+            Controls.Add(_clips);
             y += 32;
             Controls.Add(Lbl("Язык речи:", 12, y + 3)); _lang = Combo(Langs, 110, y, 170);
             Controls.Add(Lbl("Точность речи:", 295, y + 3)); _model = Combo(Models, 400, y, 200); _model.SelectedIndex = Math.Max(0, Array.IndexOf(ModelKeys, _s.WhisperModel));
@@ -113,7 +113,7 @@ namespace Filmorez
             if (_files.Items.Count == 0) { MessageBox.Show("Сначала перетащи фильм в окно."); return; }
             var s = _s.Clone();
             s.Width = Sizes[_fmt.SelectedIndex][0]; s.Height = Sizes[_fmt.SelectedIndex][1];
-            s.Mode = ModeKeys[_mode.SelectedIndex]; s.Clips = (int)_clips.Value; s.ClipSeconds = (double)_len.Value;
+            s.Mode = ModeKeys[_mode.SelectedIndex]; s.Clips = (int)_clips.Value; s.ClipSeconds = 0;
             s.Language = LangKeys[_lang.SelectedIndex]; s.WhisperModel = ModelKeys[_model.SelectedIndex]; s.Captions = _cap.Checked; s.Track = _track.Checked; s.CaptionAnim = _anim.Checked; s.Atmosphere = _atm.Checked;
             s.OutputDir = _out.Text.Trim(); s.BannerPath = _banner.Checked ? _bannerPath.Text.Trim() : "off";
             try { s.Save(Program.IniPath); } catch (Exception) { }
