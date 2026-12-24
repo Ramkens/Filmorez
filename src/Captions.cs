@@ -13,6 +13,13 @@ namespace Filmorez
     {
         public static List<Cue> Chunk(List<Word> words, Settings s)
         {
+            // whisper растягивает конец слова до начала следующего (в паузах текст "висел" на экране) - ограничиваем реальной скоростью речи
+            foreach (Word w in words)
+            {
+                int n = Regex.Replace(w.T, @"[^\p{L}\p{N}]", "").Length;
+                double cap = 0.15 + 0.075 * n;
+                if (!w.Exact && w.E - w.S > cap) w.E = w.S + cap;
+            }
             var cues = new List<Cue>();
             var cur = new List<Word>(); var txt = new List<string>();
             Action flush = delegate()
@@ -35,11 +42,10 @@ namespace Filmorez
             for (int i = 0; i < cues.Count; i++)
             {
                 double next = i + 1 < cues.Count ? cues[i + 1].S : double.MaxValue;
-                double e = cues[i].E + 0.15;
-                if (next - cues[i].E < 0.6) e = next;          // почти без разрыва - держим до следующей
-                e = Math.Min(e, next);
-                cues[i].E = Math.Max(e, Math.Min(next, cues[i].S + 0.3));
-                if (cues[i].E <= cues[i].S) cues[i].E = cues[i].S + 0.1;
+                double e = cues[i].E + 0.08;
+                if (next - cues[i].E < 0.25) e = next;          // фраза идёт подряд - без мигания
+                cues[i].E = Math.Min(e, next);
+                if (cues[i].E < cues[i].S + 0.25) cues[i].E = Math.Min(next, cues[i].S + 0.25);
             }
             return cues;
         }

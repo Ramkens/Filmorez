@@ -10,6 +10,8 @@ namespace Filmorez
     /// <summary>Все настройки. Хранятся в filmorez.ini простыми строками "ключ=значение".</summary>
     public class Settings
     {
+        public int Version = 2;                // версия настроек (старые ini со слабой моделью/языком auto сбрасываются)
+
         // Что нарезать
         public string OutputDir = "";          // пусто = рядом с фильмом, папка "Filmorez"
         public string Mode = "auto";           // auto | dialog | loud | all
@@ -24,8 +26,8 @@ namespace Filmorez
 
         // Речь и субтитры
         public bool Captions = true;
-        public string Language = "auto";       // ru, en, kk ... или auto
-        public string WhisperModel = "small";  // tiny | base | small | medium
+        public string Language = "ru";       // ru, en, kk ... или auto
+        public string WhisperModel = "large-v3-turbo-q5_0";  // tiny | base | small | medium | large-v3-turbo-q5_0 (лучший по точности/скорости)
         public int MaxWords = 3;               // слов в одной плашке
         public int MaxChars = 18;              // символов в одной плашке
         public int WrapChars = 14;             // длиннее - переносим на 2 строки
@@ -42,7 +44,10 @@ namespace Filmorez
         public int Width = 720;                // как в образце: 3:4
         public int Height = 960;
         public int Fps = 30;
-        public bool Track = true;              // следить за героем при вертикальной обрезке
+        public bool Track = true;              // умная камера: говорящий, переписки/экраны, плавный зум
+        public double ZoomMax = 1.9;           // максимальный наезд
+        public double FaceSize = 0.26;         // какую часть высоты кадра занимает лицо при наезде
+        public double PunchIn = 0.06;          // медленный наезд внутри плана ("живость")
         public bool Sharpen = false;
         public bool NormalizeAudio = true;
 
@@ -79,6 +84,7 @@ namespace Filmorez
         {
             var s = new Settings();
             if (!File.Exists(path)) return s;
+            s.Version = 0;
             var fields = new Dictionary<string, FieldInfo>(StringComparer.OrdinalIgnoreCase);
             foreach (FieldInfo f in typeof(Settings).GetFields(BindingFlags.Public | BindingFlags.Instance)) fields[f.Name] = f;
             foreach (string line in File.ReadAllLines(path, Encoding.UTF8))
@@ -90,6 +96,7 @@ namespace Filmorez
                 try { f.SetValue(s, Convert.ChangeType(line.Substring(i + 1).Trim().Replace(Nl, '\n'), f.FieldType, CultureInfo.InvariantCulture)); }
                 catch (Exception) { }
             }
+            if (s.Version < 2) { var d = new Settings(); s.Language = d.Language; s.WhisperModel = d.WhisperModel; s.Track = true; s.Version = 2; }
             s.Sanitize();
             return s;
         }
@@ -116,7 +123,7 @@ namespace Filmorez
         {
             Width = Even(Clamp(Width, 240, 2160)); Height = Even(Clamp(Height, 240, 3840));
             Fps = Clamp(Fps, 15, 60); Clips = Clamp(Clips, 1, 100); Crf = Clamp(Crf, 10, 35);
-            ClipSeconds = Clamp(ClipSeconds, 10, 900);
+            ClipSeconds = Clamp(ClipSeconds, 10, 900); ZoomMax = Clamp(ZoomMax, 1, 3); FaceSize = Clamp(FaceSize, 0.12, 0.6); PunchIn = Clamp(PunchIn, 0, 0.3);
             MaxWords = Clamp(MaxWords, 1, 6); MaxChars = Clamp(MaxChars, 6, 40); WrapChars = Clamp(WrapChars, 6, 40);
             CaptionY = Clamp(CaptionY, 5, 95); CaptionSize = Clamp(CaptionSize, 1.5, 9); CaptionOutline = Clamp(CaptionOutline, 0, 1.5);
             BannerAt = Clamp(BannerAt, 0, 100); BannerJitter = Clamp(BannerJitter, 0, 50); BannerWidth = Clamp(BannerWidth, 10, 100);

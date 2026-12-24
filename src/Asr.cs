@@ -7,7 +7,7 @@ using System.Text.RegularExpressions;
 
 namespace Filmorez
 {
-    public class Word { public double S, E; public string T; public bool EndsSentence; }
+    public class Word { public double S, E; public string T; public bool EndsSentence, Exact; }
 
     /// <summary>Слова с таймингом: готовый .srt рядом с фильмом, иначе whisper.cpp.</summary>
     public static class Asr
@@ -98,7 +98,7 @@ namespace Filmorez
                 foreach (string p in parts)
                 {
                     double d = (b - a) * (p.Length + 1) / total;
-                    var w = new Word { S = t - start, E = t + d - start, T = p };
+                    var w = new Word { S = t - start, E = t + d - start, T = p, Exact = true };
                     w.EndsSentence = Regex.IsMatch(p, @"[.!?…]$");
                     if (w.E > 0 && w.S < len) words.Add(w);
                     t += d;

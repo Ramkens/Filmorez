@@ -89,8 +89,8 @@ namespace Filmorez
                         }
                         cp(0.1);
                         if (status != null) status("Ролик " + tag + ": кадрирую");
-                        Reframe.Result rf = Reframe.Analyze(film, mi, c.Start, len, s.Width, s.Height, Path.Combine(work, "crop.cmd"), s.Track);
-                        if (rf != null) Log.W("  кадр " + s.Width + "x" + s.Height + ": планов " + rf.Shots + (s.Track ? ", слежение включено" : ", по центру"));
+                        Reframe.Result rf = Reframe.Analyze(film, mi, c.Start, len, s, Path.Combine(work, "crop.cmd"));
+                        if (rf != null) Log.W("  кадр " + s.Width + "x" + s.Height + ": планов " + rf.Shots + (s.Track ? ", умная камера: лицо " + rf.Faces + ", экран " + rf.Screens + " планов" : ", по центру"));
                         cp(0.2);
                         BannerAsset banner = Render.PickBanner(s, rnd);
                         double at = 0;

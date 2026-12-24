@@ -48,7 +48,7 @@ namespace Filmorez
                 Console.WriteLine("Готово, роликов: " + outs.Count);
                 return 0;
             }
-            catch (Exception e) { Console.Error.WriteLine("ОШИБКА: " + e.Message); return 1; }
+            catch (Exception e) { Console.Error.WriteLine("ОШИБКА: " + e.Message); if (Environment.GetEnvironmentVariable("FILMOREZ_DEBUG") != null) Console.Error.WriteLine(e.ToString()); return 1; }
         }
 
         public static bool IsVideo(string f)

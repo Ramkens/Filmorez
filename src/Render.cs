@@ -100,7 +100,7 @@ namespace Filmorez
             if (rf != null)
             {
                 if (rf.CmdFile != null && new FileInfo(rf.CmdFile).Length > 0) v += "sendcmd=f=" + System.IO.Path.GetFileName(rf.CmdFile) + ",";
-                v += "crop=" + rf.CropW + ":" + mi.Height + ":" + rf.InitX + ":0,scale=" + W + ":" + H + ":flags=lanczos";
+                v += "scale=" + rf.ScaleW + ":" + rf.ScaleH + ":eval=frame:flags=bilinear,crop=" + rf.CropW + ":" + rf.CropH + ":" + rf.InitX + ":" + rf.InitY + ",scale=" + W + ":" + H + ":flags=lanczos";
             }
             else v += "scale=" + W + ":" + H + ":force_original_aspect_ratio=increase:flags=lanczos,crop=" + W + ":" + H;
             v += ",setsar=1,fps=" + fps + ",format=yuv420p";

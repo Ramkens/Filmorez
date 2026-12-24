@@ -6,5 +6,6 @@ if not exist bin mkdir bin
 "%CSC%" /nologo /optimize+ /target:winexe /out:bin\Filmorez.exe /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll src\*.cs
 if errorlevel 1 exit /b 1
 xcopy /e /i /y fonts bin\fonts >nul
+xcopy /e /i /y data bin\data >nul
 if not exist bin\banners mkdir bin\banners
 echo OK: bin\Filmorez.exe
