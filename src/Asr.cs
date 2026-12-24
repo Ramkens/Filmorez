@@ -30,10 +30,18 @@ namespace Filmorez
             Tools.Run(Tools.Ffmpeg, new[] { "-hide_banner", "-nostdin", "-y", "-v", "error", "-ss", Tools.F(start), "-t", Tools.F(len), "-i", src,
                 "-map", "0:a:0", "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", wav }, null, out err, null);
             string prefix = Path.Combine(tmp, "words");
-            var args = new List<string> { "-m", Tools.Model, "-f", wav, "-ml", "1", "-sow", "-oj", "-of", prefix, "-t", Math.Max(2, Environment.ProcessorCount - 1).ToString() };
+            var args = new List<string> { "-pp", "-m", Tools.Model, "-f", wav, "-ml", "1", "-sow", "-oj", "-of", prefix, "-t", Math.Max(2, Environment.ProcessorCount - 1).ToString() };
             args.AddRange(new[] { "-l", s.Language });
             Log.W("  распознаю речь (" + s.WhisperModel + ")...");
-            int code = Tools.Run(Tools.Whisper, args, Path.GetDirectoryName(Tools.Whisper), out err, null);
+            int lastPct = -10; var sw = System.Diagnostics.Stopwatch.StartNew();
+            int code = Tools.Run(Tools.Whisper, args, Path.GetDirectoryName(Tools.Whisper), out err, null, delegate(string chunk)
+            {
+                foreach (Match pm in Regex.Matches(chunk, @"progress\s*=\s*(\d+)%"))
+                {
+                    int pct = int.Parse(pm.Groups[1].Value);
+                    if (pct >= lastPct + 10) { lastPct = pct; Log.W("  речь: " + pct + "% (прошло " + (int)sw.Elapsed.TotalSeconds + " с)"); }
+                }
+            });
             if (code != 0 || !File.Exists(prefix + ".json")) { Log.W("  whisper завершился с ошибкой: " + Tail(err)); return new List<Word>(); }
             return FromWhisperJson(File.ReadAllText(prefix + ".json", Encoding.UTF8));
         }

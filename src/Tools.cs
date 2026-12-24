@@ -165,7 +165,7 @@ namespace Filmorez
         static readonly Regex TimeRe = new Regex(@"time=(\d+):(\d+):(\d+(?:\.\d+)?)", RegexOptions.Compiled);
 
         /// <summary>Запуск с чтением stderr целиком. onProgress получает секунды из строки time=.</summary>
-        public static int Run(string exe, IEnumerable<string> args, string cwd, out string err, Action<double> onProgress)
+        public static int Run(string exe, IEnumerable<string> args, string cwd, out string err, Action<double> onProgress, Action<string> onText = null)
         {
             if (Cancel.Requested) throw new OperationCanceledException();
             Process p = Start(exe, args, cwd, false);
@@ -177,6 +177,7 @@ namespace Filmorez
             while ((n = rd.Read(buf, 0, buf.Length)) > 0)
             {
                 sb.Append(buf, 0, n);
+                if (onText != null) onText(new string(buf, 0, n));
                 if (onProgress != null)
                 {
                     line.Append(buf, 0, n);
