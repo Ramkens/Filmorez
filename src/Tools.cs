@@ -31,7 +31,7 @@ namespace Filmorez
     public static class Tools
     {
         public static readonly string AppDir = AppDomain.CurrentDomain.BaseDirectory;
-        public static string Ffmpeg, Whisper, WhisperGpu, Model, FontsDir;
+        public static string Ffmpeg, Whisper, WhisperGpu, Model, FontsDir, Sherpa, ParakeetDir;
         public static Cancel Cancel = new Cancel();
         static readonly List<Process> Running = new List<Process>();
 
@@ -74,6 +74,9 @@ namespace Filmorez
             FontsDir = Path.Combine(AppDir, "fonts");
             if (!Directory.Exists(FontsDir)) FontsDir = null;
             if (!needAsr) return;
+            Sherpa = null; ParakeetDir = null;
+            if (Parakeet.Supports(s.Language)) PrepareParakeet(tools);
+            if (Sherpa != null && ParakeetDir != null) return;     // лёгкая модель готова - whisper не нужен
             Whisper = Find(Windows ? "whisper-cli.exe" : "whisper-cli") ?? Find(Windows ? "main.exe" : "whisper-cpp");
             if (Whisper == null && Windows) Whisper = DownloadWhisper(tools);
             WhisperGpu = Windows ? PrepareGpu(tools) : null;
@@ -122,6 +125,68 @@ namespace Filmorez
                 return null;
             }
         }
+
+
+        /// <summary>Parakeet TDT 0.6b v3 (int8) через sherpa-onnx: русский/английский и др., в разы легче whisper large.</summary>
+        static void PrepareParakeet(string tools)
+        {
+            try
+            {
+                string exeName = Windows ? "sherpa-onnx-offline.exe" : "sherpa-onnx-offline";
+                string exe = Find(exeName);
+                string dir = Path.Combine(tools, "sherpa");
+                if (exe == null && Windows)
+                {
+                    string[] vers = { "v2.0.4", "v2.0.3", "v2.0.1", "v2.0.0", "v1.12.30" };
+                    foreach (string v in vers)
+                    {
+                        try
+                        {
+                            Directory.CreateDirectory(tools);
+                            Log.W("Скачиваю лёгкое распознавание речи (sherpa-onnx " + v + ", один раз, ~30 МБ)...");
+                            string a = Path.Combine(tools, "sherpa.tar.bz2");
+                            Download("https://github.com/k2-fsa/sherpa-onnx/releases/download/" + v + "/sherpa-onnx-" + v + "-win-x64-shared-MD-Release.tar.bz2", a);
+                            if (Directory.Exists(dir)) Directory.Delete(dir, true);
+                            Directory.CreateDirectory(dir);
+                            Untar(a, dir); File.Delete(a);
+                            string[] f = Directory.GetFiles(dir, exeName, SearchOption.AllDirectories);
+                            if (f.Length > 0) { exe = f[0]; break; }
+                        }
+                        catch (Exception e) { Log.W("  не вышло (" + e.Message + "), пробую другую версию"); }
+                    }
+                }
+                if (exe == null) return;
+                string model = FindDir("sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8");
+                if (model == null && Windows)
+                {
+                    Directory.CreateDirectory(tools);
+                    Log.W("Скачиваю модель Parakeet (один раз, ~490 МБ)...");
+                    string a = Path.Combine(tools, "parakeet.tar.bz2");
+                    Download("https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2", a);
+                    Untar(a, tools); File.Delete(a);
+                    model = FindDir("sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8");
+                }
+                if (model == null || !File.Exists(Path.Combine(model, "tokens.txt"))) return;
+                Sherpa = exe; ParakeetDir = model;
+            }
+            catch (Exception e) { Log.W("Parakeet недоступен (" + e.Message + ") - будет whisper"); Sherpa = null; ParakeetDir = null; }
+        }
+
+        static string FindDir(string name)
+        {
+            foreach (string b in new[] { Path.Combine(AppDir, "tools"), AppDir, Environment.CurrentDirectory })
+            { string d = Path.Combine(b, name); if (Directory.Exists(d)) return d; }
+            return null;
+        }
+
+        /// <summary>.tar.bz2 распаковывает встроенный в Windows 10+ tar.exe.</summary>
+        static void Untar(string archive, string dest)
+        {
+            string err;
+            int c = Run("tar", new[] { "-xjf", archive, "-C", dest }, null, out err, null);
+            if (c != 0) throw new Exception("tar: " + Tail(err));
+        }
+        static string Tail(string s) { s = (s ?? "").Trim(); return s.Length > 200 ? s.Substring(s.Length - 200) : s; }
 
         static string DownloadWhisper(string tools)
         {
@@ -185,6 +250,7 @@ namespace Filmorez
             psi.RedirectStandardError = true; psi.RedirectStandardOutput = redirectOut;
             if (!string.IsNullOrEmpty(cwd)) psi.WorkingDirectory = cwd;
             var p = Process.Start(psi);
+            try { p.PriorityClass = ProcessPriorityClass.BelowNormal; } catch (Exception) { }   // компьютер остаётся отзывчивым
             lock (Running) Running.Add(p);
             return p;
         }

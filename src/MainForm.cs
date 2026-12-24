@@ -11,7 +11,7 @@ namespace Filmorez
     public class MainForm : Form
     {
         readonly Settings _s;
-        ListBox _files; TextBox _out, _log; ComboBox _fmt, _mode, _lang, _model;
+        ListBox _files; TextBox _out, _log; ComboBox _fmt, _mode, _lang;
         NumericUpDown _clips; CheckBox _cap, _track, _banner, _anim, _atm; TextBox _bannerPath;
         Button _go, _stop; ProgressBar _bar; Label _status;
         Thread _worker;
@@ -20,8 +20,6 @@ namespace Filmorez
         static readonly int[][] Sizes = { new[] { 720, 960 }, new[] { 1080, 1440 }, new[] { 1080, 1920 }, new[] { 720, 1280 } };
         static readonly string[] Modes = { "Авто: речь + громкость", "Диалоги (больше всего речи)", "Самое громкое/экшен", "Весь фильм подряд" };
         static readonly string[] ModeKeys = { "auto", "dialog", "loud", "all" };
-        static readonly string[] Models = { "Быстро (base)", "Баланс (small)", "Максимум (large-v3-turbo)" };
-        static readonly string[] ModelKeys = { "base", "small", "large-v3-turbo-q5_0" };
         static readonly string[] Langs = { "Определить сам", "Русский", "English", "Қазақша", "Українська", "Español", "Deutsch" };
         static readonly string[] LangKeys = { "auto", "ru", "en", "kk", "uk", "es", "de" };
 
@@ -53,7 +51,6 @@ namespace Filmorez
             Controls.Add(_clips);
             y += 32;
             Controls.Add(Lbl("Язык речи:", 12, y + 3)); _lang = Combo(Langs, 110, y, 170);
-            Controls.Add(Lbl("Точность речи:", 295, y + 3)); _model = Combo(Models, 400, y, 200); _model.SelectedIndex = Math.Max(0, Array.IndexOf(ModelKeys, _s.WhisperModel));
             _lang.SelectedIndex = Math.Max(0, Array.IndexOf(LangKeys, _s.Language));
             y += 34;
             _cap = new CheckBox { Text = "Субтитры (по 1-3 слова, по центру)", Left = 12, Top = y, Width = 300, Checked = _s.Captions };
@@ -81,7 +78,7 @@ namespace Filmorez
             _bar = new ProgressBar { Left = 12, Top = y, Width = 616, Height = 20, Maximum = 1000, Anchor = AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Top };
             _status = new Label { Left = 12, Top = y + 24, Width = 616, Text = "Готов", Anchor = AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Top };
             _log = new TextBox { Left = 12, Top = y + 48, Width = 616, Height = ClientSize.Height - y - 60, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, Anchor = AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Top | AnchorStyles.Bottom };
-            Controls.AddRange(new Control[] { top, _files, add, clr, _fmt, _mode, _lang, _model, _cap, _track, _anim, _atm, _banner, _bannerPath, bb, _out, ob, hint, _go, _stop, open, _bar, _status, _log });
+            Controls.AddRange(new Control[] { top, _files, add, clr, _fmt, _mode, _lang, _cap, _track, _anim, _atm, _banner, _bannerPath, bb, _out, ob, hint, _go, _stop, open, _bar, _status, _log });
             foreach (string f in files) AddFile(f);
             Log.Sink = delegate(string line) { Ui(delegate { _log.AppendText(line + "\r\n"); }); };
         }
@@ -114,7 +111,7 @@ namespace Filmorez
             var s = _s.Clone();
             s.Width = Sizes[_fmt.SelectedIndex][0]; s.Height = Sizes[_fmt.SelectedIndex][1];
             s.Mode = ModeKeys[_mode.SelectedIndex]; s.Clips = (int)_clips.Value; s.ClipSeconds = 0;
-            s.Language = LangKeys[_lang.SelectedIndex]; s.WhisperModel = ModelKeys[_model.SelectedIndex]; s.Captions = _cap.Checked; s.Track = _track.Checked; s.CaptionAnim = _anim.Checked; s.Atmosphere = _atm.Checked;
+            s.Language = LangKeys[_lang.SelectedIndex]; s.Captions = _cap.Checked; s.Track = _track.Checked; s.CaptionAnim = _anim.Checked; s.Atmosphere = _atm.Checked;
             s.OutputDir = _out.Text.Trim(); s.BannerPath = _banner.Checked ? _bannerPath.Text.Trim() : "off";
             try { s.Save(Program.IniPath); } catch (Exception) { }
             var films = new List<string>(); foreach (object o in _files.Items) films.Add((string)o);
