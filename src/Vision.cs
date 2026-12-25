@@ -31,14 +31,16 @@ namespace Filmorez
             _net = OnnxLite.Load(Path.Combine(Path.Combine(Tools.AppDir, "data"), "face_detection_yunet_2023mar.onnx"));
         }
 
-        public static List<Seen> Analyze(string src, MediaInfo mi, double start, double len, double rate)
+        public static List<Seen> Analyze(string src, MediaInfo mi, double start, double len, double rate, Func<double, bool> need, string[] hw)
         {
             if (_net == null) LoadModels();
             int aw = 320, ah = Math.Max(96, (int)Math.Round(aw * (double)mi.Height / mi.Width / 32.0) * 32), fs = aw * ah * 3;
             var frames = new List<byte[]>();
             byte[] cur = new byte[fs]; int fill = 0;
-            Tools.Stream(new[] { "-v", "error", "-nostdin", "-ss", Tools.F(start), "-t", Tools.F(len), "-i", src, "-an",
-                "-vf", "fps=" + Tools.F(rate) + ",scale=" + aw + ":" + ah + ":flags=area,format=bgr24", "-f", "rawvideo", "-pix_fmt", "bgr24", "-" },
+            var args = new List<string> { "-v", "error", "-nostdin", "-threads", Guard.Threads.ToString() }; args.AddRange(hw);
+            args.AddRange(new[] { "-ss", Tools.F(start), "-t", Tools.F(len), "-i", src, "-an", "-vf", mi.Pre + "fps=" + Tools.F(rate) + ",scale=" + aw + ":" + ah + ":flags=area,format=bgr24", "-f", "rawvideo", "-pix_fmt", "bgr24", "-" });
+            int seenN = 0;
+            Tools.Stream(args,
                 delegate(byte[] b, int n)
                 {
                     int off = 0;
@@ -46,21 +48,21 @@ namespace Filmorez
                     {
                         int take = Math.Min(fs - fill, n - off);
                         Buffer.BlockCopy(b, off, cur, fill, take); fill += take; off += take;
-                        if (fill == fs) { frames.Add((byte[])cur.Clone()); fill = 0; }
+                        if (fill == fs) { frames.Add(need == null || need(seenN / rate) ? (byte[])cur.Clone() : null); seenN++; fill = 0; }
                     }
                 });
             var gray = new byte[frames.Count][];
-            for (int i = 0; i < frames.Count; i++) gray[i] = Gray(frames[i], aw * ah);
+            for (int i = 0; i < frames.Count; i++) gray[i] = frames[i] == null ? null : Gray(frames[i], aw * ah);
             var res = new Seen[frames.Count];
-            int done = 0;
-            System.Threading.Tasks.Parallel.For(0, frames.Count, new System.Threading.Tasks.ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, Environment.ProcessorCount - 1) },
+            System.Threading.Tasks.Parallel.For(0, frames.Count, new System.Threading.Tasks.ParallelOptions { MaxDegreeOfParallelism = Guard.Threads },
                 delegate(int i)
                 {
+                    if (frames[i] == null) return;
                     res[i] = One(frames[i], gray[i], i > 0 ? gray[i - 1] : null, aw, ah, i / rate);
-                    int d = System.Threading.Interlocked.Increment(ref done);
-                    if (d % 60 == 0) Log.W("    анализ кадра: " + d + "/" + frames.Count);
+                    frames[i] = null; if (Tools.Cancel.Requested) throw new OperationCanceledException();
                 });
-            return new List<Seen>(res);
+            var outp = new List<Seen>(); foreach (Seen q in res) if (q != null) outp.Add(q);
+            return outp;
         }
 
         static byte[] Gray(byte[] bgr, int n) { var g = new byte[n]; for (int i = 0; i < n; i++) g[i] = (byte)((bgr[i * 3] * 29 + bgr[i * 3 + 1] * 150 + bgr[i * 3 + 2] * 77) >> 8); return g; }

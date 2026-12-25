@@ -15,19 +15,20 @@ namespace Filmorez
 
         public static List<Word> Run(string wav, string tmp, double len)
         {
-            int th = Math.Max(2, Environment.ProcessorCount / 2);     // половина потоков: ПК не залипает
+            int th = Guard.ModelThreads;
             string err; var sw = System.Diagnostics.Stopwatch.StartNew();
             string d = Tools.ParakeetDir;
-            var args = new List<string> { "--tokens=" + Path.Combine(d, "tokens.txt"), "--encoder=" + Path.Combine(d, "encoder.int8.onnx"),
-                "--decoder=" + Path.Combine(d, "decoder.int8.onnx"), "--joiner=" + Path.Combine(d, "joiner.int8.onnx"),
+            var args = new List<string> { "--tokens=" + "tokens.txt", "--encoder=" + "encoder.int8.onnx",
+                "--decoder=" + "decoder.int8.onnx", "--joiner=" + "joiner.int8.onnx",
                 "--model-type=nemo_transducer", "--num-threads=" + th, "--provider=cpu", wav };
-            Log.W("  распознаю речь (Parakeet, " + th + " потоков)...");
+            // рабочая папка = папка модели: веса encoder.int8.weights ищутся относительно неё
             string outp = ""; var so = new System.Text.StringBuilder();
-            int code = Tools.Run(Tools.Sherpa, args, Path.GetDirectoryName(Tools.Sherpa), out err, null, delegate(string c) { so.Append(c); });
+            int code = Tools.Run(Tools.Sherpa, args, d, out err, null, null, delegate(string c) { so.Append(c); });
             outp = so.ToString() + "\n" + err;
             var words = Parse(outp);
             if (code != 0 && words.Count == 0 || (words.Count == 0 && outp.IndexOf("\"tokens\"", StringComparison.Ordinal) < 0)) { Log.W("  Parakeet не сработал: " + Tail(err)); return null; }
-            Log.W("  речь готова за " + (int)sw.Elapsed.TotalSeconds + " с, слов: " + words.Count);
+            words.RemoveAll(delegate(Word w) { return w.T.Contains("<unk>") || w.T.Trim('.', ',', '-', '?', '!', ' ').Length == 0; });
+            foreach (Word w in words) { w.Exact = true; int n = Regex.Replace(w.T, @"[^\p{L}\p{N}]", "").Length; w.E = Math.Min(w.E, w.S + 0.35 + 0.11 * n); }
             return words;
         }
 
@@ -42,9 +43,10 @@ namespace Filmorez
             if (!quoted) { int b = text.IndexOf(']', a); foreach (string x in text.Substring(a, b - a).Split(',')) if (x.Trim().Length > 0) res.Add(x.Trim()); return res; }
             // токены в кавычках; внутри может быть " без экранирования - режем по '", "' и последний '"]'
             int end = text.IndexOf("\"]", a, StringComparison.Ordinal);
+            if (end < 0 || text.Substring(a).TrimStart().StartsWith("]")) return res;       // тишина: пустой список
             string body = text.Substring(a, end - a);
             if (body.StartsWith("\"")) body = body.Substring(1);
-            foreach (string x in body.Split(new[] { "\", \"" }, StringSplitOptions.None)) res.Add(x);
+            foreach (string x in Regex.Split(body, "\",\\s?\"")) res.Add(x);
             return res;
         }
 
@@ -63,7 +65,7 @@ namespace Filmorez
                 bool startsNew = t.StartsWith(" ") || cur == null;
                 if (t.Trim().Length == 0) { cur = null; continue; }
                 if (startsNew) { cur = new Word { S = s, E = e, T = t.Trim() }; words.Add(cur); }
-                else { cur.T += t; cur.E = Math.Max(cur.E, e); }
+                else { cur.T += t; if (Regex.IsMatch(t, @"[\p{L}\p{N}]")) cur.E = Math.Max(cur.E, e); }
                 lastEnd = e;
             }
             foreach (Word w in words) w.EndsSentence = Regex.IsMatch(w.T, "[.!?…]$");
@@ -74,14 +76,12 @@ namespace Filmorez
     /// <summary>Слова с таймингом: готовый .srt рядом с фильмом, иначе whisper.cpp.</summary>
     public static class Asr
     {
-        public static List<Word> Transcribe(string src, double start, double len, Settings s, string tmp, Action<double> progress)
+        public static bool Ready { get { return Tools.Sherpa != null || (Tools.Whisper != null && Tools.Model != null); } }
+        /// <summary>Длина куска для распознавания: чем короче, тем меньше памяти.</summary>
+        public const double ChunkSeconds = 75;
+
+        public static List<Word> Transcribe(string src, double start, double len, Settings s, string tmp)
         {
-            string srt = Path.ChangeExtension(src, ".srt");
-            if (File.Exists(srt))
-            {
-                Log.W("  субтитры: беру " + Path.GetFileName(srt));
-                return FromSrt(File.ReadAllText(srt, Encoding.UTF8), start, len);
-            }
             if (Tools.Sherpa == null && (Tools.Whisper == null || Tools.Model == null))
             {
                 Log.W("  распознавание речи недоступно - ролик будет без субтитров");
@@ -99,7 +99,7 @@ namespace Filmorez
                 Log.W("  пробую whisper");
             }
             string prefix = Path.Combine(tmp, "words");
-            string threads = Math.Min(12, Math.Max(4, Environment.ProcessorCount - 1)).ToString();
+            string threads = Guard.ModelThreads.ToString();
             Func<bool, List<string>> mk = delegate(bool fast)
             {
                 var a = new List<string> { "-m", Tools.Model, "-f", wav, "-ml", "1", "-sow", "-oj", "-of", prefix, "-t", threads, "-l", s.Language };

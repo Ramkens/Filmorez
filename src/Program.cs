@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Windows.Forms;
 
 namespace Filmorez
 {
@@ -15,11 +14,12 @@ namespace Filmorez
             try { Console.OutputEncoding = System.Text.Encoding.UTF8; } catch (Exception) { }
             var files = new List<string>();
             Settings s = Settings.Load(IniPath);
-            bool gui = args.Length == 0;
+            bool gui = args.Length == 0; string shot = null;
             for (int i = 0; i < args.Length; i++)
             {
                 string a = args[i];
                 if (a == "-h" || a == "--help" || a == "/?") { Help(); return 0; }
+                if (a == "--uishot" && i + 1 < args.Length) { gui = true; shot = args[++i]; continue; }
                 if (a == "--gui") { gui = true; continue; }
                 if (a == "--nocaptions") { s.Captions = false; continue; }
                 if (a == "--notrack") { s.Track = false; continue; }
@@ -33,12 +33,13 @@ namespace Filmorez
                 else if (Directory.Exists(a)) foreach (string f in Directory.GetFiles(a)) { if (IsVideo(f)) files.Add(f); }
                 else { Console.Error.WriteLine("Файл не найден: " + a); return 2; }
             }
-            if (gui && Tools.Windows)
+#if !NOUI
+            if (gui && Tools.Windows) return Ui.Show(s, files, shot);
+#endif
+            if (files.Count == 0 && File.Exists(s.Reference))      // только разбор референса
             {
-                Application.EnableVisualStyles();
-                Application.SetCompatibleTextRenderingDefault(false);
-                Application.Run(new MainForm(s, files));
-                return 0;
+                string sheet; Guard.Level = s.LoadLevel; Tools.Prepare(s, true); Style st = RefAnalyzer.Analyze(s.Reference, s, out sheet);
+                Console.WriteLine(Cache.For(s.Reference)); return st == null ? 1 : 0;
             }
             if (files.Count == 0) { Help(); return 1; }
             try
@@ -59,13 +60,13 @@ namespace Filmorez
 
         static void Help()
         {
-            Console.WriteLine(@"Filmorez - вертикальные ролики из фильмов: нарезка по звуку, субтитры, слежение, баннер.
+            Console.WriteLine(@"Filmorez - вертикальные ролики из фильмов в стиле референса: сам находит моменты, режет паузы, ставит субтитры, цвет и название.
 
   Filmorez.exe                       окно программы (Windows)
   Filmorez.exe фильм.mkv             всё автоматически
-  Filmorez.exe фильм.mkv --Clips 5 --ClipSeconds 120 --Mode dialog --Language ru
+  Filmorez.exe фильм.mkv --Reference образец.mp4 --Clips 5 --LoadLevel soft
 
-Настройки (--Имя значение): Mode auto|dialog|loud|all, Clips, ClipSeconds, RangeStart, RangeEnd,
+Настройки (--Имя значение): Reference, LoadLevel soft|normal|fast, GradeStrength 0..1, SmartTitle 0|1, TitlePrefix, Mode auto|dialog|loud|all, Clips, ClipSeconds, RangeStart, RangeEnd,
   Language, WhisperModel tiny|base|small|medium, Width, Height, Fps, Crf, Encoder auto|nvenc|qsv|amf|cpu,
   BannerPath, BannerAt, BannerDim, OutputDir ...
 Флаги: --nocaptions  --notrack  --nobanner

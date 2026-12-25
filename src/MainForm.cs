@@ -46,7 +46,7 @@ namespace Filmorez
             Controls.Add(Lbl("Что вырезать:", 12, y + 3)); _mode = Combo(Modes, 110, y, 300);
             _mode.SelectedIndex = Math.Max(0, Array.IndexOf(ModeKeys, _s.Mode));
             y += 32;
-            Controls.Add(Lbl("Роликов:", 12, y + 3)); _clips = new NumericUpDown { Left = 110, Top = y, Width = 60, Minimum = 1, Maximum = 50, Value = _s.Clips };
+            Controls.Add(Lbl("Роликов:", 12, y + 3)); _clips = new NumericUpDown { Left = 110, Top = y, Width = 60, Minimum = 1, Maximum = 50, Value = Math.Max(3, _s.Clips) };
             Controls.Add(Lbl("Длина каждого ролика подбирается сама (1-3 минуты, по смыслу сцены)", 190, y + 3));
             Controls.Add(_clips);
             y += 32;
@@ -129,6 +129,18 @@ namespace Filmorez
                 Ui(delegate { _go.Enabled = true; _stop.Enabled = false; });
             });
             _worker.IsBackground = true; _worker.Start();
+        }
+    }
+}
+
+namespace Filmorez
+{
+    public static class Ui
+    {
+        public static int Show(Settings s, List<string> files, string shot)
+        {
+            Application.EnableVisualStyles(); Application.SetCompatibleTextRenderingDefault(false);
+            Application.Run(new MainForm(s, files)); return 0;
         }
     }
 }

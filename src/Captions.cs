@@ -25,16 +25,17 @@ namespace Filmorez
             Action flush = delegate()
             {
                 if (cur.Count == 0) return;
-                cues.Add(new Cue { S = cur[0].S, E = cur[cur.Count - 1].E, Text = Wrap(string.Join(" ", txt.ToArray()), s) });
+                cues.Add(new Cue { S = cur[0].S, E = cur[cur.Count - 1].E, Text = string.Join(" ", txt.ToArray()) });
                 cur.Clear(); txt.Clear();
             };
             Word prev = null;
             foreach (Word w in words)
             {
-                string t = Regex.Replace(w.T, @"[^\p{L}\p{N}%\-]", "").ToUpperInvariant().Trim('-');
+                string t = Regex.Replace(w.T, @"(?<!\d)[.,](?!\d)|(?<=\d)[.,](?!\d)|(?<!\d)[.,](?=\d)|[^\p{L}\p{N}%\-.,]", "").ToUpper(CultureInfo.InvariantCulture).Trim('-');
+                t = Yo(t); if (s.MaskSwear) t = Mask(t);
                 if (t.Length == 0) continue;
                 int chars = 0; foreach (string x in txt) chars += x.Length + 1;
-                bool brk = cur.Count > 0 && (cur.Count >= s.MaxWords || chars + t.Length > s.MaxChars || w.S - prev.E > 0.45 || prev.EndsSentence);
+                bool brk = cur.Count > 0 && (cur.Count >= s.MaxWords || chars + t.Length > s.MaxChars || Width(string.Join(" ", txt.ToArray()) + " " + t, s) > s.CaptionMaxWidth || w.S - prev.E > 0.45 || prev.EndsSentence);
                 if (brk) flush();
                 cur.Add(w); txt.Add(t); prev = w;
             }
@@ -50,18 +51,19 @@ namespace Filmorez
             return cues;
         }
 
-        static string Wrap(string t, Settings s)
+        // Ширина строки в % кадра: средняя заглавная Montserrat ExtraBold ~0.80 em с учётом растяжения и разрядки.
+        static double Width(string t, Settings s) { return t.Length * 0.70 * s.CaptionSize * 0.92 * s.Height / s.Width; }
+
+        static readonly Dictionary<string, string> YoMap = MakeYo();
+        static Dictionary<string, string> MakeYo()
         {
-            string[] w = t.Split(' ');
-            if (t.Length <= s.WrapChars || w.Length < 2) return t;
-            int bestI = 1, bestMax = int.MaxValue;
-            for (int i = 1; i < w.Length; i++)
-            {
-                int a = string.Join(" ", w, 0, i).Length, b = string.Join(" ", w, i, w.Length - i).Length;
-                if (Math.Max(a, b) < bestMax) { bestMax = Math.Max(a, b); bestI = i; }
-            }
-            return string.Join(" ", w, 0, bestI) + "\\N" + string.Join(" ", w, bestI, w.Length - bestI);
+            var d = new Dictionary<string, string>();
+            foreach (string w in "ЕЩЁ ЕЁ НЕЁ МОЁ ТВОЁ СВОЁ НАШЁЛ ПОШЁЛ ПРИШЁЛ УШЁЛ ВОШЁЛ ВЫШЁЛ ЗАШЁЛ ПОДОШЁЛ ШЁЛ ИДЁТ ИДЁМ ИДЁШЬ ПОЙДЁМ ПОЙДЁТ ПОЙДЁШЬ ПРИДЁТ ПРИДЁМ ПРИДЁШЬ НАЙДЁМ НАЙДЁТ НАЙДЁШЬ УЙДЁТ УЙДЁМ ПРОЙДЁТ ЖИВЁТ ЖИВЁМ ЖИВЁШЬ ДАЁТ ДАЁМ ДАЁШЬ ВРЁШЬ ВРЁТ ЖДЁТ ЖДЁМ ЖДЁШЬ БЕРЁМ БЕРЁТ БЕРЁШЬ ВЕРНЁТ ВЕРНЁМ ВЕРНЁТСЯ НАЧНЁМ НАЧНЁТ УЗНАЁТ СЕРЬЁЗНО СЕРЬЁЗНЫЙ СЕРЬЁЗНАЯ ЧЁРНЫЙ ЧЁРНАЯ РЕБЁНОК САМОЛЁТ ПРИЁМ ВПЕРЁД ТЯЖЁЛЫЙ НАДЁЖНЫЙ ЛЁГКИЙ ТРЁХ ЧЕТЫРЁХ ОТЧЁТ СЧЁТ РАСЧЁТ ЧЁРТ".Split(' ')) d[w.Replace('Ё', 'Е')] = w;
+            return d;
         }
+        static readonly Regex Swear = new Regex(@"^(ХУ[ЙЕЁЯИ]|НАХУ|ПОХУ|ОХУ|НИХУ|ДОХУ|ПИЗД|БЛЯ|ЕБ[АУЛЕИ]|ЁБ|ЕБЛ|ВЫЕБ|ЗАЕБ|ОТЪЕБ|УЕБ|НАЕБ|ПОЕБ|СУКА|СУКИ|СУЧ|МУДА|ГАНДОН|FUCK|SHIT|BITCH)");
+        static string Mask(string t) { return Swear.IsMatch(t) && t.Length > 2 ? t.Substring(0, 1) + "*" + t.Substring(2) : t; }
+        static string Yo(string t) { string r; return YoMap.TryGetValue(t, out r) ? r : t; }
 
         static string T(double t)
         {

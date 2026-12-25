@@ -10,19 +10,33 @@ namespace Filmorez
     /// <summary>Все настройки. Хранятся в filmorez.ini простыми строками "ключ=значение".</summary>
     public class Settings
     {
-        public int Version = 3;                // версия настроек (старые ini со слабой моделью/языком auto сбрасываются)
+        public int Version = 4;                // версия настроек (старые ini со слабой моделью/языком auto сбрасываются)
 
         // Что нарезать
         public string OutputDir = "";          // пусто = рядом с фильмом, папка "Filmorez"
         public string Mode = "auto";           // auto | dialog | loud | all
-        public int Clips = 3;                  // сколько роликов вырезать (режим all игнорирует)
+        public int Clips = 0;                  // сколько роликов вырезать; 0 = программа решает сама (примерно 1 на 4,5 минуты)
         public double ClipSeconds = 0;         // 0 = длину выбирает программа (1-3 мин, по смыслу сцены); число - принудительно
+        public double TargetSeconds = 172;     // желаемая длина, берётся из референса
+        public bool DensePace = true;          // вырезать паузы, как в референсе
+        public double MaxGap = 0.48;           // самая длинная оставленная пауза, с
         public double RangeStart = -1;         // ручной диапазон (сек); -1 = подбирать автоматически
         public double RangeEnd = -1;
         public double SkipStart = 90;          // не брать начало фильма (заставка), сек
         public double SkipEnd = 240;           // и титры в конце, сек
         public bool SnapToPauses = true;       // границы ролика - в паузах речи
         public bool SnapToScenes = true;       // и по возможности на склейке кадра
+
+        // Стиль и нагрузка
+        public string Reference = "";          // видео-образец; пусто = встроенный профиль
+        public bool KeepFormat = true;         // размер кадра и fps как в референсе
+        public double GradeStrength = 0.75;    // цвет как в референсе: 0 - не трогать, 1 - полностью
+        public string LoadLevel = "normal";    // soft | normal | fast
+        public bool HwDecode = true;           // декодировать на видеокарте, если умеет
+
+        // Название
+        public bool SmartTitle = true;         // локальная языковая модель придумывает название
+        public string TitlePrefix = "auto";    // метка в скобках: auto | none | свой текст
 
         // Речь и субтитры
         public bool Captions = true;
@@ -31,12 +45,14 @@ namespace Filmorez
         public int MaxWords = 3;               // слов в одной плашке
         public int MaxChars = 18;              // символов в одной плашке
         public int WrapChars = 14;             // длиннее - переносим на 2 строки
+        public double CaptionMaxWidth = 85;    // самая широкая плашка, % ширины кадра
         public double CaptionY = 50;           // центр плашки по высоте, %
-        public double CaptionSize = 5.8;       // размер шрифта, % высоты кадра
+        public double CaptionSize = 5.3;       // размер шрифта, % высоты кадра
         public double CaptionOutline = 0.30;   // толщина обводки, % высоты
         public string CaptionFont = "Montserrat ExtraBold";
+        public bool MaskSwear = true;          // мат в субтитрах со звёздочкой: площадки режут за него показы
         public bool CaptionAnim = true;        // как в образце: буквы плавно "раздвигаются" при появлении плашки
-        public double AnimSeconds = 0.55;      // длительность анимации
+        public double AnimSeconds = 0.8;       // длительность анимации
         public double AnimShrink = 0.21;       // насколько плашка уже в первый кадр (0.21 = на 21%)
         public bool Atmosphere = false;        // кино-атмосфера: виньетка, зерно, чуть контраста
 
@@ -45,11 +61,12 @@ namespace Filmorez
         public int Height = 960;
         public int Fps = 30;
         public bool Track = true;              // умная камера: говорящий, переписки/экраны, плавный зум
-        public double ZoomMax = 1.9;           // максимальный наезд
+        public double ZoomMax = 1.25;          // максимальный наезд
         public double FaceSize = 0.26;         // какую часть высоты кадра занимает лицо при наезде
-        public double PunchIn = 0.06;          // медленный наезд внутри плана ("живость")
-        public bool Sharpen = false;
+        public double PunchIn = 0;             // медленный наезд внутри плана ("живость")
+        public double SharpenAmount = 0.5;     // лёгкая резкость, как в референсе
         public bool NormalizeAudio = true;
+        public double Lufs = -14.7, Lra = 5.3;
 
         // Баннер (кадр замирает, баннер идёт по центру)
         public string BannerPath = "";         // файл или папка; пусто = папка "banners" рядом с программой
@@ -96,7 +113,7 @@ namespace Filmorez
                 try { f.SetValue(s, Convert.ChangeType(line.Substring(i + 1).Trim().Replace(Nl, '\n'), f.FieldType, CultureInfo.InvariantCulture)); }
                 catch (Exception) { }
             }
-            if (s.Version < 3) { var d = new Settings(); if (s.Version < 2) { s.Language = d.Language; s.WhisperModel = d.WhisperModel; s.Track = true; } s.ClipSeconds = 0; s.Version = 3; }
+            if (s.Version < 4) { string o = s.OutputDir, b = s.BannerPath, l = s.Language; s = new Settings { OutputDir = o, BannerPath = b, Language = l }; }
             s.Sanitize();
             return s;
         }
@@ -122,8 +139,10 @@ namespace Filmorez
         public void Sanitize()
         {
             Width = Even(Clamp(Width, 240, 2160)); Height = Even(Clamp(Height, 240, 3840));
-            Fps = Clamp(Fps, 15, 60); Clips = Clamp(Clips, 1, 100); Crf = Clamp(Crf, 10, 35);
+            Fps = Clamp(Fps, 15, 60); Clips = Clamp(Clips, 0, 100); Crf = Clamp(Crf, 10, 35);
             ClipSeconds = ClipSeconds <= 0 ? 0 : Clamp(ClipSeconds, 10, 900); ZoomMax = Clamp(ZoomMax, 1, 3); FaceSize = Clamp(FaceSize, 0.12, 0.6); PunchIn = Clamp(PunchIn, 0, 0.3);
+            TargetSeconds = Clamp(TargetSeconds, 20, 300); MaxGap = Clamp(MaxGap, 0.2, 5); GradeStrength = Clamp(GradeStrength, 0, 1); SharpenAmount = Clamp(SharpenAmount, 0, 1.5); CaptionMaxWidth = Clamp(CaptionMaxWidth, 40, 96); Lufs = Clamp(Lufs, -30, -8); Lra = Clamp(Lra, 1, 20);
+            if (LoadLevel != "soft" && LoadLevel != "fast") LoadLevel = "normal";
             MaxWords = Clamp(MaxWords, 1, 6); MaxChars = Clamp(MaxChars, 6, 40); WrapChars = Clamp(WrapChars, 6, 40);
             CaptionY = Clamp(CaptionY, 5, 95); CaptionSize = Clamp(CaptionSize, 1.5, 9); CaptionOutline = Clamp(CaptionOutline, 0, 1.5);
             BannerAt = Clamp(BannerAt, 0, 100); BannerJitter = Clamp(BannerJitter, 0, 50); BannerWidth = Clamp(BannerWidth, 10, 100);

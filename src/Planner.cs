@@ -60,7 +60,7 @@ namespace Filmorez
         public List<Clip> Plan(Settings s)
         {
             bool auto = s.ClipSeconds <= 0;
-            double L = auto ? 120 : s.ClipSeconds, dur = Dur;
+            double L = auto ? s.TargetSeconds : s.ClipSeconds, dur = Dur;
             double skipS = Math.Min(s.SkipStart, dur * 0.05), skipE = Math.Min(s.SkipEnd, dur * 0.08);
             if (dur < L + 20) { L = Math.Max(10, dur - 1); skipS = 0; skipE = 0; }
             var res = new List<Clip>();
@@ -97,7 +97,7 @@ namespace Filmorez
             cand.Sort(delegate(Clip x, Clip y) { return y.Score.CompareTo(x.Score); });
             foreach (Clip c in cand)
             {
-                if (res.Count >= s.Clips) break;
+                if (res.Count >= (s.Clips > 0 ? s.Clips : (int)Math.Max(1, Math.Min(24, Math.Round(dur / 270))))) break;
                 bool ok = true;
                 foreach (Clip p in res) if (Math.Abs(p.Start - c.Start) < L) ok = false;
                 if (ok) res.Add(c);
@@ -112,6 +112,30 @@ namespace Filmorez
                 }
             SnapAll(res, s);
             return res;
+        }
+
+        float[] _sorted;
+        public double Pct(double p) { if (_sorted == null) { _sorted = (float[])R.Clone(); Array.Sort(_sorted); } return _sorted[(int)Math.Min(_sorted.Length - 1, p * _sorted.Length)]; }
+
+        /// <summary>Самый громкий момент в отрезке, если он громче порога; иначе -1.</summary>
+        public double Peak(double a, double b, double thr)
+        {
+            int best = -1; for (int i = Math.Max(0, (int)(a / Step)); i < Math.Min(R.Length, (int)(b / Step)); i++) if (R[i] > thr && (best < 0 || R[i] > R[best])) best = i;
+            return best < 0 ? -1 : best * Step;
+        }
+
+        /// <summary>0 - обычная речь, 1 - сплошная музыка: в речи громкость проваливается между словами, в музыке почти нет.</summary>
+        public double Music(double a, double b)
+        {
+            int i0 = Math.Max(0, (int)(a / Step)), i1 = Math.Min(R.Length, (int)(b / Step)), n = 0; double s = 0; var w = new float[30];
+            for (int i = i0; i + 30 <= i1; i += 30) { Array.Copy(R, i, w, 0, 30); Array.Sort(w); double r = w[4] / Math.Max(1.0, w[24]); s += Math.Max(0, Math.Min(1, (r - 0.25) / 0.35)); n++; }
+            return n == 0 ? 0 : s / n;
+        }
+
+        public double Dynamics(double a, double b)
+        {
+            int i0 = Math.Max(0, (int)(a / Step)), i1 = Math.Min(R.Length, (int)(b / Step)); double p = Math.Max(1, Pct(0.95)); int n = 0; for (int i = i0; i < i1; i++) if (R[i] > p) n++;
+            return Math.Min(1, n / (double)Math.Max(1, i1 - i0) / 0.10);
         }
 
         double Ratio(double a, double b)
@@ -160,11 +184,13 @@ namespace Filmorez
     public static class Scenes
     {
         /// <summary>Склейки кадра внутри окна (секунды от начала окна).</summary>
-        public static List<double> Cuts(string file, double start, double len, double thr)
+        public static List<double> Cuts(string file, double start, double len, double thr, string pre = "", string[] hw = null)
         {
             string err;
-            Tools.Run(Tools.Ffmpeg, new[] { "-hide_banner", "-nostdin", "-ss", Tools.F(Math.Max(0, start)), "-t", Tools.F(len), "-i", file, "-an",
-                "-vf", "scale=160:-2,select='gt(scene," + Tools.F(thr) + ")',showinfo", "-f", "null", "-" }, null, out err, null);
+            var a = new List<string> { "-hide_banner", "-nostdin", "-threads", Guard.Threads.ToString() }; if (hw != null) a.AddRange(hw);
+            a.AddRange(new[] { "-ss", Tools.F(Math.Max(0, start)), "-t", Tools.F(len), "-i", file, "-an",
+                "-vf", pre + "scale=160:-2,select='gt(scene," + Tools.F(thr) + ")',showinfo", "-f", "null", "-" });
+            Tools.Run(Tools.Ffmpeg, a, null, out err, null);
             var res = new List<double>();
             foreach (Match m in Regex.Matches(err, @"pts_time:(\d+(?:\.\d+)?)")) res.Add(double.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture));
             return res;

@@ -22,6 +22,8 @@ namespace Filmorez
         public int Width, Height;
         public double Fps = 25;
         public bool HasAudio, HasVideo;
+        public string Pre = "";                 // crop=... если у исходника чёрная рамка; Width/Height тогда - уже без рамки
+        public double LogoX0 = -1, LogoX1 = -1; // логотип канала, доли ширины
         public string VideoCodec = "";
     }
 
@@ -31,7 +33,7 @@ namespace Filmorez
     public static class Tools
     {
         public static readonly string AppDir = AppDomain.CurrentDomain.BaseDirectory;
-        public static string Ffmpeg, Whisper, WhisperGpu, Model, FontsDir, Sherpa, ParakeetDir;
+        public static string Llama, LlmModel; public static string Ffmpeg, Whisper, WhisperGpu, Model, FontsDir, Sherpa, ParakeetDir;
         public static Cancel Cancel = new Cancel();
         static readonly List<Process> Running = new List<Process>();
 
@@ -73,6 +75,7 @@ namespace Filmorez
             }
             FontsDir = Path.Combine(AppDir, "fonts");
             if (!Directory.Exists(FontsDir)) FontsDir = null;
+            if (s.SmartTitle) Namer.Prepare(tools);
             if (!needAsr) return;
             Sherpa = null; ParakeetDir = null;
             if (Parakeet.Supports(s.Language)) PrepareParakeet(tools);
@@ -169,18 +172,20 @@ namespace Filmorez
                 if (model == null || !File.Exists(Path.Combine(model, "tokens.txt"))) return;
                 Sherpa = exe; ParakeetDir = model;
             }
+            catch (OperationCanceledException) { throw; }
             catch (Exception e) { Log.W("Parakeet недоступен (" + e.Message + ") - будет whisper"); Sherpa = null; ParakeetDir = null; }
         }
 
+        public static string FindIn(string name) { return Find(name); }
         static string FindDir(string name)
         {
-            foreach (string b in new[] { Path.Combine(AppDir, "tools"), AppDir, Environment.CurrentDirectory })
+            foreach (string b in new[] { Path.Combine(AppDir, "tools"), AppDir, Environment.CurrentDirectory, Path.Combine(Environment.CurrentDirectory, "tools") })
             { string d = Path.Combine(b, name); if (Directory.Exists(d)) return d; }
             return null;
         }
 
         /// <summary>.tar.bz2 распаковывает встроенный в Windows 10+ tar.exe.</summary>
-        static void Untar(string archive, string dest)
+        public static void Untar(string archive, string dest)
         {
             string err;
             int c = Run("tar", new[] { "-xjf", archive, "-C", dest }, null, out err, null);
@@ -221,13 +226,22 @@ namespace Filmorez
             return null;
         }
 
-        static void Download(string url, string dst)
+        public static void Download(string url, string dst)
         {
             string part = dst + ".part";
             using (var wc = new WebClient())
             {
                 wc.Headers[HttpRequestHeader.UserAgent] = "Filmorez";
-                wc.DownloadFile(url, part);
+                long got = 0; Exception fail = null; string name = Path.GetFileName(dst); int lastPct = -1;
+                using (var ev = new System.Threading.ManualResetEvent(false))
+                {
+                    wc.DownloadProgressChanged += delegate(object o, DownloadProgressChangedEventArgs e) { got = e.BytesReceived; if (e.ProgressPercentage != lastPct) { lastPct = e.ProgressPercentage; Events.S("tools", lastPct / 100.0, name + " " + lastPct + "%"); } };
+                    wc.DownloadFileCompleted += delegate(object o, System.ComponentModel.AsyncCompletedEventArgs e) { fail = e.Error; ev.Set(); };
+                    wc.DownloadFileAsync(new Uri(url), part);
+                    while (!ev.WaitOne(300)) if (Cancel.Requested) wc.CancelAsync();
+                }
+                if (Cancel.Requested) { try { File.Delete(part); } catch (Exception) { } throw new OperationCanceledException(); }
+                if (fail != null) throw fail;
             }
             if (File.Exists(dst)) File.Delete(dst);
             File.Move(part, dst);
@@ -250,12 +264,41 @@ namespace Filmorez
             psi.RedirectStandardError = true; psi.RedirectStandardOutput = redirectOut;
             if (!string.IsNullOrEmpty(cwd)) psi.WorkingDirectory = cwd;
             var p = Process.Start(psi);
-            try { p.PriorityClass = ProcessPriorityClass.BelowNormal; } catch (Exception) { }   // компьютер остаётся отзывчивым
+            Guard.Tame(p);   // компьютер остаётся отзывчивым
             lock (Running) Running.Add(p);
             return p;
         }
 
         static void Done(Process p) { lock (Running) Running.Remove(p); }
+
+        /// <summary>Сколько памяти сейчас занимают программа и её процессы, байт.</summary>
+        public static double RunningRam()
+        {
+            double s = 0; try { using (Process me = Process.GetCurrentProcess()) s = me.WorkingSet64; } catch (Exception) { }
+            lock (Running) foreach (Process p in Running) { try { p.Refresh(); s += p.WorkingSet64; } catch (Exception) { } }
+            return s;
+        }
+
+        static bool? _hw;
+        /// <summary>Аргументы декодирования на видеокарте, если она с этим файлом справляется.</summary>
+        public static string[] Hw(Settings s, string film)
+        {
+            if (!s.HwDecode || !Windows) return new string[0];
+            if (_hw == null)
+            {
+                string err; int c = Run(Ffmpeg, new[] { "-hide_banner", "-nostdin", "-v", "error", "-hwaccel", "auto", "-i", film, "-an", "-frames:v", "3", "-f", "null", "-" }, null, out err, null);
+                _hw = c == 0; Log.W(_hw.Value ? "Декодирование: видеокарта, если умеет этот формат" : "Декодирование: процессор");
+            }
+            return _hw.Value ? new[] { "-hwaccel", "auto" } : new string[0];
+        }
+        /// <summary>Дальше работаем с картинкой без чёрной рамки.</summary>
+        public static void UseCrop(MediaInfo mi, Scan sc)
+        {
+            mi.LogoX0 = sc.LogoX0; mi.LogoX1 = sc.LogoX1;
+            if (sc.CropW < 64 || sc.CropH < 64 || (sc.CropW >= mi.Width - 2 && sc.CropH >= mi.Height - 2)) return;
+            mi.Pre += "crop=" + sc.CropW + ":" + sc.CropH + ":" + sc.CropX + ":" + sc.CropY + ","; mi.Width = sc.CropW; mi.Height = sc.CropH;
+        }
+        public static void ResetHw() { _hw = null; }
 
         public static void KillAll()
         {
@@ -266,10 +309,16 @@ namespace Filmorez
         static readonly Regex TimeRe = new Regex(@"time=(\d+):(\d+):(\d+(?:\.\d+)?)", RegexOptions.Compiled);
 
         /// <summary>Запуск с чтением stderr целиком. onProgress получает секунды из строки time=.</summary>
-        public static int Run(string exe, IEnumerable<string> args, string cwd, out string err, Action<double> onProgress, Action<string> onText = null)
+        public static int Run(string exe, IEnumerable<string> args, string cwd, out string err, Action<double> onProgress, Action<string> onText = null, Action<string> onOut = null)
         {
             if (Cancel.Requested) throw new OperationCanceledException();
-            Process p = Start(exe, args, cwd, false);
+            Process p = Start(exe, args, cwd, onOut != null);
+            System.Threading.Thread ot = null;
+            if (onOut != null)
+            {
+                ot = new System.Threading.Thread(delegate() { try { using (var r = new StreamReader(p.StandardOutput.BaseStream, Encoding.UTF8)) onOut(r.ReadToEnd()); } catch (Exception) { } });
+                ot.IsBackground = true; ot.Start();
+            }
             var sb = new StringBuilder();
             var buf = new char[4096];
             var rd = p.StandardError;
@@ -293,7 +342,7 @@ namespace Filmorez
                     else if (line.Length > 2000) line.Remove(0, 1000);
                 }
             }
-            p.WaitForExit();
+            p.WaitForExit(); if (ot != null) ot.Join(5000);
             Done(p);
             if (Cancel.Requested) throw new OperationCanceledException();
             err = sb.ToString();
@@ -337,7 +386,7 @@ namespace Filmorez
                     Match d = Regex.Match(l, @"[ ,](\d{2,5})x(\d{2,5})");
                     if (d.Success) { mi.Width = int.Parse(d.Groups[1].Value); mi.Height = int.Parse(d.Groups[2].Value); }
                     Match sar = Regex.Match(l, @"SAR (\d+):(\d+)");
-                    if (sar.Success) { double a = double.Parse(sar.Groups[1].Value), b = double.Parse(sar.Groups[2].Value); if (a > 0 && b > 0 && Math.Abs(a / b - 1) > 0.01) mi.Width = (int)Math.Round(mi.Width * a / b); }
+                    if (sar.Success) { double a = double.Parse(sar.Groups[1].Value), b = double.Parse(sar.Groups[2].Value); if (a > 0 && b > 0 && Math.Abs(a / b - 1) > 0.01) { mi.Width = (int)Math.Round(mi.Width * a / b / 2) * 2; mi.Pre = "scale=" + mi.Width + ":" + mi.Height + ",setsar=1,"; } }
                     Match fps = Regex.Match(l, @"([\d.]+) fps");
                     if (fps.Success) mi.Fps = double.Parse(fps.Groups[1].Value, CultureInfo.InvariantCulture);
                 }
