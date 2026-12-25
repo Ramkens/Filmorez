@@ -78,7 +78,7 @@ namespace Filmorez
         public double BannerJitter = 5;
         public double BannerImageSeconds = 4;
         public double BannerWidth = 90;
-        public double BannerY = 50;
+        public double BannerY = 70;            // ниже центра: не закрывает лицо и субтитры
         public double BannerDim = 35;
         public bool BannerSound = true;
         public double BannerVolume = 100;

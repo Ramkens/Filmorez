@@ -208,7 +208,7 @@ namespace Filmorez
             F<TextBlock>("Empty").Visibility = Visibility.Collapsed; string file = d.File; var g = new DockPanel { Margin = new Thickness(0, 0, 0, 14) };
             var pic = new Border { Width = 66, Height = 88, CornerRadius = new CornerRadius(6), Background = Line2, Margin = new Thickness(0, 0, 14, 0) }; ImageSource i = Img(d.Thumb); if (i != null) pic.Background = new ImageBrush(i) { Stretch = Stretch.UniformToFill };
             g.Children.Add(pic); var p = new StackPanel { VerticalAlignment = VerticalAlignment.Center }; p.Children.Add(new TextBlock { Text = d.Title, TextWrapping = TextWrapping.Wrap, MaxHeight = 40, TextTrimming = TextTrimming.CharacterEllipsis, ToolTip = d.Title });
-            var info = new TextBlock { Foreground = Dim, FontSize = 12.5, Margin = new Thickness(0, 3, 0, 6) }; info.Inlines.Add((int)d.Len / 60 + ":" + ((int)d.Len % 60).ToString("00")); if (d.Match >= 0) { info.Inlines.Add("   Сходство с референсом: "); info.Inlines.Add(new System.Windows.Documents.Run((int)d.Match + " из 100") { Foreground = d.Match >= 75 ? Good : Acc }); } p.Children.Add(info);
+            var info = new TextBlock { Foreground = Dim, FontSize = 12.5, Margin = new Thickness(0, 3, 0, 6) }; info.Inlines.Add((int)d.Len / 60 + ":" + ((int)d.Len % 60).ToString("00")); if (d.Match >= 0) { info.Inlines.Add("   Как референс: "); info.Inlines.Add(new System.Windows.Documents.Run((int)d.Match + " из 100") { Foreground = d.Match >= 75 ? Good : Acc }); } p.Children.Add(info);
             var row = new StackPanel { Orientation = Orientation.Horizontal }; var play = new Button { Content = "Смотреть", Padding = new Thickness(10, 3, 10, 3), FontSize = 12.5 }; play.Click += delegate { Open(file); };
             var show = new Button { Content = "Показать файл", Padding = new Thickness(10, 3, 10, 3), FontSize = 12.5, Margin = new Thickness(8, 0, 0, 0) }; show.Click += delegate { try { Process.Start("explorer.exe", "/select,\"" + file + "\""); } catch (Exception) { } };
             row.Children.Add(play); row.Children.Add(show); p.Children.Add(row); g.Children.Add(p); F<StackPanel>("Clips").Children.Add(g);
@@ -219,7 +219,7 @@ namespace Filmorez
             CultureInfo ru = CultureInfo.GetCultureInfo("ru-RU");
             F<TextBlock>("CpuT").Text = "Процессор " + (int)l.Cpu + "%"; F<ProgressBar>("CpuB").Value = l.Cpu;
             F<TextBlock>("RamT").Text = "Память " + l.RamUsed.ToString("0.0", ru) + " из " + l.RamTotal.ToString("0", ru) + " ГБ"; F<ProgressBar>("RamB").Value = l.RamTotal > 0 ? 100 * l.RamUsed / l.RamTotal : 0;
-            F<TextBlock>("GpuT").Text = l.VramTotal > 0 ? "Видеопамять " + l.VramUsed.ToString("0.0", ru) + " из " + l.VramTotal.ToString("0", ru) + " ГБ" : "Видеопамять: нет данных"; F<ProgressBar>("GpuB").Value = l.VramTotal > 0 ? 100 * l.VramUsed / l.VramTotal : 0;
+            F<TextBlock>("GpuT").Text = l.VramTotal > 0 ? "Видео " + l.VramUsed.ToString("0.0", ru) + " из " + l.VramTotal.ToString("0", ru) + " ГБ" : "Видеопамять: нет данных"; F<ProgressBar>("GpuB").Value = l.VramTotal > 0 ? 100 * l.VramUsed / l.VramTotal : 0;
         }
         void CacheSize() { F<Button>("CacheB").Content = "Очистить кэш (" + (Cache.Size() / 1048576) + " МБ)"; }
 

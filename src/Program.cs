@@ -12,6 +12,8 @@ namespace Filmorez
         static int Main(string[] args)
         {
             try { Console.OutputEncoding = System.Text.Encoding.UTF8; } catch (Exception) { }
+            // вывод в файл или другую программу: у оконного exe нет консоли, кодировку задаём сами
+            try { var u = new System.Text.UTF8Encoding(false); Console.SetOut(new StreamWriter(Console.OpenStandardOutput(), u) { AutoFlush = true }); Console.SetError(new StreamWriter(Console.OpenStandardError(), u) { AutoFlush = true }); } catch (Exception) { }
             var files = new List<string>();
             Settings s = Settings.Load(IniPath);
             bool gui = args.Length == 0; string shot = null;
