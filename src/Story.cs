@@ -96,9 +96,9 @@ namespace Filmorez
             int want = s.Clips > 0 ? s.Clips : (int)Math.Max(1, Math.Min(24, Math.Round(dur / 270)));
             // из одной серии нужно несколько роликов: если речи мало, делаем их короче, но не короче ~минуты
             double talk = 0; foreach (Phrase p in ph) if (!p.Skip) talk += p.E - p.S + Math.Min(maxGap, p.Before);
-            if (s.ClipSeconds <= 0) T0 = Math.Min(T0, Math.Max(65, talk * 0.95 / want));
+            if (s.ClipSeconds <= 0) T0 = Math.Min(T0, Math.Max(72, talk * 0.95 / want));
             // длина - как в референсе, но если сцена короче, берём её целиком, а не тянем
-            double[] lens = s.ClipSeconds > 0 || T0 < 60 ? new[] { T0 } : new[] { T0, Math.Max(55, T0 * 0.72), Math.Max(50, T0 * 0.52) };
+            double[] lens = s.ClipSeconds > 0 || T0 < 60 ? new[] { T0 } : new[] { T0, Math.Max(72, T0 * 0.72), Math.Max(72, T0 * 0.52) };
             foreach (double T in lens)
             for (int i = 0; i < ph.Count; i++)
             {
@@ -121,6 +121,8 @@ namespace Filmorez
                 Rate(c, ph, i, best, loud, bestEnd); c.Score -= 0.35 * (T0 - T) / T0;
                 cand.Add(c);
             }
+            // ролики короче минуты берём, только если длиннее в этом фильме ничего нет
+            if (s.ClipSeconds <= 0 && T0 >= 60) { var full = cand.FindAll(delegate(Cut c) { return c.Len >= 61; }); if (full.Count > 0) cand = full; }
             cand.Sort(delegate(Cut a, Cut b) { return b.Score.CompareTo(a.Score); });
             foreach (Cut c in cand)
             {

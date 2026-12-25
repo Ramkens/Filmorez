@@ -92,13 +92,13 @@ namespace Filmorez
             return (int)Math.Max(0, Math.Min(99, free / 0.075));   // ~75 МБ на слой
         }
 
-        static readonly Regex Emo = new Regex(@"(?:[\u2600-\u27BF\u2B00-\u2BFF]|\uD83C[\uDC00-\uDFFF]|\uD83D[\uDC00-\uDFFF]|\uD83E[\uDC00-\uDFFF])\uFE0F?");
+        static readonly Regex Emo = new Regex(@"(?:(?![\u2640\u2642])[\u2600-\u27BF\u2B00-\u2BFF]|\uD83C[\uDC00-\uDFFA]|\uD83D[\uDC00-\uDFFF]|\uD83E[\uDC00-\uDFFF])\uFE0F?");
 
         public static string Parse(string o)
         {
             Match n = Regex.Match(o, @"НАЗВАНИЕ:\s*(.+)"), e = Regex.Match(o, @"ЭМОДЗИ:\s*(.+)"), g = Regex.Match(o, @"ТЕГИ:\s*(.+)");
             if (!n.Success) return null;
-            string t = Emo.Replace(n.Groups[1].Value, ""); t = Regex.Replace(t, @"#\S+|[""«»*_]", ""); t = Regex.Replace(t, @"\s+", " ").Trim(' ', '.', '-', ',');
+            string t = Emo.Replace(n.Groups[1].Value, ""); t = Regex.Replace(t, @"#\S+|[""«»*_\u200D\uFE0F\u2640\u2642]|\uD83C[\uDFFB-\uDFFF]", ""); t = Regex.Replace(t, @"\s+", " ").Trim(' ', '.', '-', ',');
             int w = t.Split(' ').Length; if (w < 3 || w > 14 || t.Length > 95 || !Regex.IsMatch(t, @"\p{L}{3}")) return null;
             if (Rude.IsMatch(t)) return null;
             t = char.ToUpper(t[0]) + t.Substring(1);
