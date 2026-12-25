@@ -3,3 +3,5 @@ obj/
 *.part
 filmorez.ini
 tools/
+bin/
+shots/

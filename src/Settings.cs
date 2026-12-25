@@ -30,9 +30,13 @@ namespace Filmorez
         // Стиль и нагрузка
         public string Reference = "";          // видео-образец; пусто = встроенный профиль
         public bool KeepFormat = true;         // размер кадра и fps как в референсе
-        public double GradeStrength = 0.75;    // цвет как в референсе: 0 - не трогать, 1 - полностью
+        public double GradeStrength = 0.85;    // цвет как в референсе: 0 - не трогать, 1 - полностью
         public string LoadLevel = "normal";    // soft | normal | fast
         public bool HwDecode = true;           // декодировать на видеокарте, если умеет
+
+        public bool SelfCheck = true;          // измерить готовый ролик и сравнить с референсом
+
+        public string WatchDir = "";           // конвейер: новые серии из этой папки режутся сами
 
         // Название
         public bool SmartTitle = true;         // локальная языковая модель придумывает название
@@ -42,12 +46,12 @@ namespace Filmorez
         public bool Captions = true;
         public string Language = "ru";       // ru, en, kk ... или auto
         public string WhisperModel = "large-v3-turbo-q5_0";  // tiny | base | small | medium | large-v3-turbo-q5_0 (лучший по точности/скорости)
-        public int MaxWords = 3;               // слов в одной плашке
+        public int MaxWords = 2;               // слов в одной плашке
         public int MaxChars = 18;              // символов в одной плашке
         public int WrapChars = 14;             // длиннее - переносим на 2 строки
         public double CaptionMaxWidth = 85;    // самая широкая плашка, % ширины кадра
         public double CaptionY = 50;           // центр плашки по высоте, %
-        public double CaptionSize = 5.3;       // размер шрифта, % высоты кадра
+        public double CaptionSize = 5.6;       // размер шрифта, % высоты кадра
         public double CaptionOutline = 0.30;   // толщина обводки, % высоты
         public string CaptionFont = "Montserrat ExtraBold";
         public bool MaskSwear = true;          // мат в субтитрах со звёздочкой: площадки режут за него показы

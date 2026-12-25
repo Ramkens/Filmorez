@@ -43,7 +43,7 @@ namespace Filmorez
                     double tint = Match(x, src[c], dst[c]) - m;              // оттенок канала: берём осторожно, он зависит и от сцены
                     double y = x + (m - x) * s.GradeStrength + Math.Max(-9, Math.Min(9, tint * 0.3)) * s.GradeStrength;
                     y = Math.Min(y, x * 1.12 + 2);                           // тени не вытягиваем: полезет шум
-                    y = Math.Max(y, x * (0.45 + 0.42 * Math.Pow(x / 255.0, 1.5)));   // не проваливаем лица, белое остаётся белым
+                    y = Math.Max(y, x * (0.38 + 0.44 * Math.Pow(x / 255.0, 1.5)));   // не проваливаем лица, белое остаётся белым
                     y = Math.Max(prev[c], Math.Min(255, y)); if (x > 0) y = Math.Min(y, prev[c] + 2.2); prev[c] = y;
                     line[c] = (y / 255).ToString("0.######", CultureInfo.InvariantCulture);
                 }

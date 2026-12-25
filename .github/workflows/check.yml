@@ -1,0 +1,34 @@
+name: check
+on:
+  push:
+    branches: ['feat/**']
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        shell: cmd
+        run: build.bat
+      - name: Window
+        shell: pwsh
+        run: |
+          mkdir shots
+          $p = Start-Process bin\Filmorez.exe -ArgumentList '--uishot','shots\ui.png' -PassThru -Wait -RedirectStandardError shots\err.txt
+          Get-Content shots\err.txt
+          if (-not (Test-Path shots\ui.png)) { exit 1 }
+      - name: End to end
+        shell: pwsh
+        run: tests\windows.ps1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: check
+          path: shots
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Filmorez-win
+          path: |
+            bin
+            !bin/tools

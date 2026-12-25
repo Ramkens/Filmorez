@@ -139,13 +139,15 @@ namespace Filmorez
                 say("собираю видео");
                 string tmp = Path.Combine(work, "out.mp4"), dst = Unique(outDir, title);
                 Render.Clip(film, mi, cut, s, work, rf, hasAss, lut, banner, at, tmp, delegate(double v) { cp(0.35 + 0.65 * v); });
+                Score sc = null;
+                if (s.SelfCheck) { say("сверяю с референсом"); sc = Check.Run(tmp, st, s, work); Log.W("  сверка с референсом: " + sc.Total + " из 100"); }
                 File.Move(tmp, dst); outputs.Add(dst);
                 var sb = new StringBuilder();
-                sb.AppendLine(title); sb.AppendLine(); sb.AppendLine("Источник: " + Path.GetFileName(film)); sb.AppendLine("Фрагмент: " + Hms(cut.Start) + " - " + Hms(cut.End) + ", в ролике " + (int)len + " с"); sb.AppendLine("Почему выбран: " + cut.Why); sb.AppendLine(); sb.AppendLine(cut.Text);
+                sb.AppendLine(title); sb.AppendLine(); sb.AppendLine("Источник: " + Path.GetFileName(film)); sb.AppendLine("Фрагмент: " + Hms(cut.Start) + " - " + Hms(cut.End) + ", в ролике " + (int)len + " с"); sb.AppendLine("Почему выбран: " + cut.Why); sb.AppendLine(); if (sc != null) sb.AppendLine(Check.Text(sc)); sb.AppendLine(cut.Text);
                 File.WriteAllText(Path.ChangeExtension(dst, ".txt"), sb.ToString(), new UTF8Encoding(true));
                 string thumb = Path.Combine(Cache.For(film), "thumb_" + (int)cut.Start + ".jpg"), err;
                 Tools.Run(Tools.Ffmpeg, new[] { "-v", "error", "-nostdin", "-y", "-ss", Tools.F(Math.Min(2, len / 2)), "-i", dst, "-frames:v", "1", "-vf", "scale=240:-2", thumb }, null, out err, null);
-                if (Events.Clip != null) Events.Clip(new DoneClip { File = dst, Thumb = File.Exists(thumb) ? thumb : null, Title = title, Len = len });
+                if (Events.Clip != null) Events.Clip(new DoneClip { File = dst, Thumb = File.Exists(thumb) ? thumb : null, Title = title, Len = len, Match = sc == null ? -1 : sc.Total });
                 Log.W("  готово за " + (int)sw.Elapsed.TotalSeconds + " с");
             }
             finally { if (Environment.GetEnvironmentVariable("FILMOREZ_KEEP") != null) Log.W("work " + work); else try { Directory.Delete(work, true); } catch (Exception) { } }

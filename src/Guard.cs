@@ -181,7 +181,7 @@ namespace Filmorez
     }
 
     public class PlannedClip { public double Start, End, OutLen; public string Why; }
-    public class DoneClip { public string File, Thumb, Title; public double Len; }
+    public class DoneClip { public string File, Thumb, Title; public double Len, Match = -1; }
 
     /// <summary>События для окна: этапы, найденные моменты, готовые ролики, нагрузка.</summary>
     public static class Events

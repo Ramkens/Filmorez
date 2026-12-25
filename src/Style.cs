@@ -57,9 +57,9 @@ namespace Filmorez
         public void Apply(Settings s)
         {
             if (s.KeepFormat) { s.Width = Width; s.Height = Height; s.Fps = Fps; }
-            s.CaptionY = CaptionY; s.CaptionSize = CapHeight / 0.574 / 0.92 * 1.04; s.CaptionMaxWidth = CaptionMaxWidth;
+            s.CaptionY = CaptionY; s.CaptionSize = CapHeight / 0.574 / 0.92 * 1.10; s.CaptionMaxWidth = CaptionMaxWidth;
             s.AnimShrink = AnimShrink; s.AnimSeconds = AnimSeconds; s.CaptionAnim = AnimShrink > 0.03;
-            s.MaxWords = WordsPerCaption < 1.25 ? 1 : WordsPerCaption < 2.3 ? 3 : 4;
+            s.MaxWords = WordsPerCaption < 1.25 ? 1 : WordsPerCaption < 2 ? 2 : WordsPerCaption < 2.7 ? 3 : 4;
             s.PunchIn = Math.Max(0, Math.Min(0.15, ZoomPerSec < 0.004 ? 0 : ZoomPerSec * 6));
             s.SharpenAmount = Sharpness; s.Lufs = Lufs; s.Lra = Lra; s.MaxGap = MaxGap;
             if (s.ClipSeconds <= 0) s.TargetSeconds = Math.Max(25, Math.Min(240, Seconds));
@@ -75,9 +75,16 @@ namespace Filmorez
         {
             string dir = Cache.For(file), prof = Path.Combine(dir, "style3.ini"); sheet = Path.Combine(dir, "sheet.jpg");
             if (File.Exists(prof)) { Log.W("Референс уже разобран - беру профиль из кэша"); return Style.Load(prof); }
-            MediaInfo mi = Tools.Probe(file);
-            if (!mi.HasVideo) throw new Exception("Референс не похож на видео: " + file);
             Log.W("Разбираю референс покадрово: " + Path.GetFileName(file));
+            Style r = Measure(file, s, true, dir); r.Save(prof); return r;
+        }
+
+        /// <summary>Замеры любого ролика: референса или готовой нарезки. Полный отчёт - в папке dir.</summary>
+        public static Style Measure(string file, Settings s, bool speech, string dir)
+        {
+            Directory.CreateDirectory(dir); string sheet = Path.Combine(dir, "sheet.jpg");
+            MediaInfo mi = Tools.Probe(file);
+            if (!mi.HasVideo) throw new Exception("Не похоже на видео: " + file);
             var st = new Style { Source = Path.GetFileName(file), Fps = (int)Math.Round(Math.Max(24, Math.Min(60, mi.Fps))), Seconds = mi.Duration };
             st.Width = mi.Width / 2 * 2; st.Height = mi.Height / 2 * 2;
             if (st.Width > 1080) { st.Height = (int)(st.Height * 1080.0 / st.Width) / 2 * 2; st.Width = 1080; }
@@ -102,7 +109,7 @@ namespace Filmorez
                 fr.Add(f); ps = small;
                 // медленный зум: сравниваем кадры через секунду
                 if (fr.Count % 10 == 0) { gray.Enqueue(small); if (gray.Count > st.Fps / 10 + 1) { byte[] a = gray.Dequeue(); double z; if (Zoom(a, small, sw, sh, out z)) zoom.Add(z); } }
-                if (fr.Count % 150 == 0) Events.S("style", Math.Min(0.8, 0.8 * fr.Count / st.Fps / mi.Duration), "кадр " + fr.Count);
+                if (speech && fr.Count % 150 == 0) Events.S("style", Math.Min(0.8, 0.8 * fr.Count / st.Fps / mi.Duration), "кадр " + fr.Count);
             };
             Tools.Stream(new[] { "-v", "error", "-nostdin", "-threads", Guard.Threads.ToString(), "-i", file, "-an", "-vf", "fps=" + st.Fps + ",scale=" + W + ":" + H + ":flags=area,format=rgb24", "-f", "rawvideo", "-" },
                 delegate(byte[] b, int n) { int off = 0; while (off < n) { int t = Math.Min(fs - fill, n - off); Buffer.BlockCopy(b, off, buf, fill, t); fill += t; off += t; if (fill == fs) { frame(); fill = 0; } } });
@@ -152,18 +159,10 @@ namespace Filmorez
                 }
             }
             if (zoom.Count > 5) st.ZoomPerSec = Pct(zoom, 50);
-            Events.S("style", 0.85, "звук");
+            if (speech) Events.S("style", 0.85, "звук");
             // звук
-            string err;
-            Tools.Run(Tools.Ffmpeg, new[] { "-hide_banner", "-nostats", "-nostdin", "-i", file, "-vn", "-af", "ebur128", "-f", "null", "-" }, null, out err, null);
-            int sm = err.LastIndexOf("Summary", StringComparison.Ordinal);
-            if (sm > 0)
-            {
-                Match a = Regex.Match(err.Substring(sm), @"I:\s*(-?[\d.]+) LUFS"), b = Regex.Match(err.Substring(sm), @"LRA:\s*([\d.]+) LU");
-                if (a.Success) st.Lufs = Math.Max(-24, Math.Min(-9, double.Parse(a.Groups[1].Value, CultureInfo.InvariantCulture)));
-                if (b.Success) st.Lra = Math.Max(2, Math.Min(20, double.Parse(b.Groups[1].Value, CultureInfo.InvariantCulture)));
-            }
-            if (mi.HasAudio && Asr.Ready)
+            string err; Loudness(file, st);
+            if (speech && mi.HasAudio && Asr.Ready)
             {
                 List<Word> w = Story.Listen(file, mi, s, delegate(double v) { Events.S("style", 0.85 + 0.12 * v, "темп речи"); });
                 var gaps = new List<double>(); for (int i = 1; i < w.Count; i++) gaps.Add(w[i].S - w[i - 1].E);
@@ -178,9 +177,17 @@ namespace Filmorez
             var sb = new StringBuilder("кадр;секунда;яркость;разница;склейка;субтитр;x0;x1;y0;y1\r\n"); var cs = new HashSet<int>(cuts);
             for (int i = 0; i < fr.Count; i++) sb.Append(i + ";" + Tools.F(Math.Round(i / fps, 3)) + ";" + Tools.F(Math.Round(fr[i].Luma, 1)) + ";" + Tools.F(Math.Round(fr[i].Diff, 1)) + ";" + (i > 0 && cs.Contains(i) ? 1 : 0) + ";" + (fr[i].On ? 1 : 0) + ";" + fr[i].X0 + ";" + fr[i].X1 + ";" + fr[i].Y0 + ";" + fr[i].Y1 + "\r\n");
             File.WriteAllText(Path.Combine(dir, "frames.csv"), sb.ToString(), new UTF8Encoding(true));
-            st.Save(prof);
-            Log.W(string.Format(CultureInfo.InvariantCulture, "  кадров {0}, склеек в минуту {1:0.0}, пауза не длиннее {2:0.00} с, плашек {3}, громкость {4:0.0} LUFS", fr.Count, st.CutsPerMin, st.MaxGap, ev.Count, st.Lufs));
+            if (speech) Log.W(string.Format(CultureInfo.InvariantCulture, "  кадров {0}, склеек в минуту {1:0.0}, пауза не длиннее {2:0.00} с, плашек {3}, громкость {4:0.0} LUFS", fr.Count, st.CutsPerMin, st.MaxGap, ev.Count, st.Lufs));
             return st;
+        }
+
+        public static void Loudness(string file, Style st)
+        {
+            string err; Tools.Run(Tools.Ffmpeg, new[] { "-hide_banner", "-nostats", "-nostdin", "-i", file, "-vn", "-af", "ebur128", "-f", "null", "-" }, null, out err, null);
+            int sm = err.LastIndexOf("Summary", StringComparison.Ordinal); if (sm < 0) return;
+            Match a = Regex.Match(err.Substring(sm), @"I:\s*(-?[\d.]+) LUFS"), b = Regex.Match(err.Substring(sm), @"LRA:\s*([\d.]+) LU");
+            if (a.Success) st.Lufs = Math.Max(-60, Math.Min(-5, double.Parse(a.Groups[1].Value, CultureInfo.InvariantCulture)));
+            if (b.Success) st.Lra = Math.Max(1, Math.Min(30, double.Parse(b.Groups[1].Value, CultureInfo.InvariantCulture)));
         }
 
         // Белые буквы с тёмной обводкой в средней/нижней части кадра.

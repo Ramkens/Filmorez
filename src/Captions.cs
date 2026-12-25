@@ -35,7 +35,7 @@ namespace Filmorez
                 t = Yo(t); if (s.MaskSwear) t = Mask(t);
                 if (t.Length == 0) continue;
                 int chars = 0; foreach (string x in txt) chars += x.Length + 1;
-                bool brk = cur.Count > 0 && (cur.Count >= s.MaxWords || chars + t.Length > s.MaxChars || Width(string.Join(" ", txt.ToArray()) + " " + t, s) > s.CaptionMaxWidth || w.S - prev.E > 0.45 || prev.EndsSentence);
+                bool brk = cur.Count > 0 && (cur.Count >= s.MaxWords + (chars + t.Length <= 9 ? 1 : 0) || chars + t.Length > s.MaxChars || Width(string.Join(" ", txt.ToArray()) + " " + t, s) > s.CaptionMaxWidth || w.S - prev.E > 0.45 || prev.EndsSentence);
                 if (brk) flush();
                 cur.Add(w); txt.Add(t); prev = w;
             }

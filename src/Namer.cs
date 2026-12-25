@@ -9,7 +9,7 @@ namespace Filmorez
     /// <summary>Название ролика: короткая суть, 1-2 эмодзи, хэштеги. Придумывает маленькая локальная модель, без неё - по правилам.</summary>
     public static class Namer
     {
-        const string ModelFile = "Qwen3-4B-Q4_K_M.gguf", ModelUrl = "https://huggingface.co/Qwen/Qwen3-4B-GGUF/resolve/main/Qwen3-4B-Q4_K_M.gguf";
+        const string ModelFile = "gemma-3-4b-it-Q4_K_M.gguf", ModelUrl = "https://huggingface.co/ggml-org/gemma-3-4b-it-GGUF/resolve/main/gemma-3-4b-it-Q4_K_M.gguf";
         const string Build = "b6500";
 
         public static void Prepare(string tools)
@@ -63,17 +63,19 @@ namespace Filmorez
         static string Ask(Cut cut, Style st, string work)
         {
             string text = cut.Text; if (text.Length > 3200) text = text.Substring(0, 1900) + " ... " + text.Substring(text.Length - 1200);
-            string p = "<|im_start|>system\nТы редактор популярного канала с нарезками из фильмов. Пишешь грамотно по-русски, живо и просто, без мата.<|im_end|>\n<|im_start|>user\n" +
-                "Расшифровка сцены (в ней есть ошибки распознавания, странные слова пропускай):\n" + text + "\n\n" +
-                "Ответь ровно четырьмя строками:\nСУТЬ: одно предложение - кто герои, чего хотят и что идёт не так\nНАЗВАНИЕ: 5-10 слов, цепляющий заголовок по этой сути, глагол в прошедшем времени, без имён и точки. Факты только из сцены\nЭМОДЗИ: два подходящих эмодзи\nТЕГИ: жанр одним словом, тема одним словом\n\n" +
-                "Примеры хороших названий (о других сценах, не копируй):\nРешили открыть собственный банк, чтобы кинуть всех\nОтец узнал, с кем встречается его дочь\nПришёл требовать долг и пожалел об этом\nПотратил последние деньги, чтобы впечатлить девушку /no_think<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n";
+            string sample = Regex.Replace(Emo.Replace(st.TitleSample, ""), @"#\S+", "").Trim(); if (sample.Split(' ').Length < 4 || sample.Length > 90) sample = "Решили открыть собственный банк, чтобы кинуть всех";
+            string p = "<start_of_turn>user\nТы называешь ролики с нарезками из фильмов. По расшифровке сцены пишешь суть, а из сути делаешь название: что герой сделал и ради чего или чем это обернулось. Глагол в прошедшем времени, 5-10 слов, живой разговорный русский, без имён, мата, кавычек, двоеточий и точки. Ничего не выдумывай: если сцена простая, название тоже простое.\n\n" +
+                "Образец тона из эталонного ролика: " + sample + "\n\nОбразцы формы:\n" +
+                "СУТЬ: Отец приходит к директору школы и узнаёт, что сын месяц прогуливал уроки.\nНАЗВАНИЕ: Пришёл в школу похвастаться сыном и узнал правду\nЭМОДЗИ: 😳 🏫\nТЕГИ: драма, семья\n\n" +
+                "СУТЬ: Друзья сидят в кафе и спорят, кто заплатит за ужин.\nНАЗВАНИЕ: Пошли поужинать и поругались из-за счёта\nЭМОДЗИ: 😅 🍽️\nТЕГИ: комедия, друзья\n\n" +
+                "Новая сцена. Расшифровка сделана автоматически, в ней много ошибок, непонятное пропускай:\n«" + text + "»\n\nОтветь в том же виде, четыре строки: СУТЬ, НАЗВАНИЕ, ЭМОДЗИ, ТЕГИ.<end_of_turn>\n<start_of_turn>model\n";
             string f = Path.Combine(work, "title.txt"); File.WriteAllText(f, p, new UTF8Encoding(false));
             var outp = new StringBuilder(); string err; var sw = System.Diagnostics.Stopwatch.StartNew();
             for (int pass = 0; pass < 2; pass++)
             {
                 outp.Length = 0;
                 // первая попытка - на видеокарте (сколько слоёв влезет), вторая - только процессор
-                var a = new List<string> { "-m", Tools.LlmModel, "-f", f, "-n", "170", "-c", "3072", "-t", Guard.ModelThreads.ToString(), "--temp", "0.4", "--seed", "7", "-no-cnv", "--no-display-prompt", "--no-repack", "-ngl", pass == 0 && Tools.Windows ? Layers().ToString() : "0" };
+                var a = new List<string> { "-m", Tools.LlmModel, "-f", f, "-n", "120", "-c", "3072", "-t", Guard.ModelThreads.ToString(), "--temp", "0.2", "--seed", "7", "-no-cnv", "--no-display-prompt", "--no-repack", "-ngl", pass == 0 && Tools.Windows ? Layers().ToString() : "0" };
                 int code = Tools.Run(Tools.Llama, a, Path.GetDirectoryName(Tools.Llama), out err, null, null, delegate(string c) { outp.Append(c); });
                 if (code == 0 && outp.Length > 10) break;
                 if (!Tools.Windows) { Log.W("  модель названий не ответила: " + (err.Length > 200 ? err.Substring(err.Length - 200) : err)); break; }
@@ -87,7 +89,7 @@ namespace Filmorez
         {
             LoadInfo l = Guard.Now(); if (l.VramTotal < 0) return 99;
             double free = l.VramTotal - l.VramUsed - 0.7;      // запас, чтобы не вытеснять рабочий стол
-            return (int)Math.Max(0, Math.Min(99, free / 0.075));   // ~75 МБ на слой Qwen3-4B Q4
+            return (int)Math.Max(0, Math.Min(99, free / 0.075));   // ~75 МБ на слой
         }
 
         static readonly Regex Emo = new Regex(@"(?:[\u2600-\u27BF\u2B00-\u2BFF]|\uD83C[\uDC00-\uDFFF]|\uD83D[\uDC00-\uDFFF]|\uD83E[\uDC00-\uDFFF])\uFE0F?");
@@ -96,7 +98,7 @@ namespace Filmorez
         {
             Match n = Regex.Match(o, @"НАЗВАНИЕ:\s*(.+)"), e = Regex.Match(o, @"ЭМОДЗИ:\s*(.+)"), g = Regex.Match(o, @"ТЕГИ:\s*(.+)");
             if (!n.Success) return null;
-            string t = Emo.Replace(n.Groups[1].Value, ""); t = Regex.Replace(t, @"#\S+|[""«»*_]", ""); t = Regex.Replace(t, @"\s+", " ").Trim(' ', '.', '-');
+            string t = Emo.Replace(n.Groups[1].Value, ""); t = Regex.Replace(t, @"#\S+|[""«»*_]", ""); t = Regex.Replace(t, @"\s+", " ").Trim(' ', '.', '-', ',');
             int w = t.Split(' ').Length; if (w < 3 || w > 14 || t.Length > 95 || !Regex.IsMatch(t, @"\p{L}{3}")) return null;
             if (Rude.IsMatch(t)) return null;
             t = char.ToUpper(t[0]) + t.Substring(1);
