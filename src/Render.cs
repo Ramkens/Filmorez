@@ -104,21 +104,52 @@ namespace Filmorez
             }
         }
 
+        static int Tail(Cut c, int i) { return i < c.Joints.Count ? c.Joints[i].Frames : 0; }
+
+        /// <summary>
+        /// Растворение на стыках. Хвосты кусков уходят во вторую ветку, получают убывающую прозрачность (ghost.cmd) и ложатся на начало следующего куска.
+        /// Раз в 15 кадров во второй ветке идёт прозрачный кадр, чтобы overlay не копил кадры в памяти.
+        /// </summary>
+        static string Dissolve(Cut cut, int fps, string work)
+        {
+            var drop = new StringBuilder("0"); var shift = new StringBuilder("0"); var pick = new StringBuilder("0"); var cmd = new StringBuilder(); int e = 0, o = 0, before = 0;      // e - кадр с хвостами, o - кадр ролика
+            for (int i = 0; i < cut.Segs.Count; i++)
+            {
+                int n = (int)Math.Round((cut.Segs[i].B - cut.Start) * fps) - (int)Math.Round((cut.Segs[i].A - cut.Start) * fps), h = Tail(cut, i);
+                cmd.Append(Tools.F((o + before) / (double)fps) + " colorchannelmixer@gh aa 0;\n");
+                pick.Append("+between(n\\," + (e + before) + "\\," + (e + n - 1) + ")*not(mod(n-" + (e + before) + "\\,15))");
+                if (h > 0)
+                {
+                    drop.Append("+between(n\\," + (e + n) + "\\," + (e + n + h - 1) + ")"); pick.Append("+between(n\\," + (e + n) + "\\," + (e + n + h - 1) + ")"); shift.Append("+" + h + "*gte(N\\," + (e + n + h) + ")");
+                    for (int k = 0; k < h; k++) { double x = 1 - (k + 1) / (double)(h + 1); cmd.Append(Tools.F((o + n + k) / (double)fps) + " colorchannelmixer@gh aa " + Tools.F(x * x * (3 - 2 * x)) + ";\n"); }
+                }
+                e += n + h; o += n; before = h;
+            }
+            File.WriteAllText(System.IO.Path.Combine(work, "ghost.cmd"), cmd.ToString());
+            return ",split[d1][d2];\n[d1]select=not(" + drop + "),setpts=N/" + fps + "/TB[dm];\n[d2]setpts=(N-(" + shift + "))/" + fps + "/TB,select=" + pick + ",format=rgba,sendcmd=f=ghost.cmd,colorchannelmixer@gh=aa=0[dg];\n[dm][dg]overlay=eof_action=pass:format=yuv420";
+        }
+
         /// <summary>Один ролик: обрезка -> кадр -> субтитры -> (баннер с заморозкой) -> звук -> mp4.</summary>
-        public static void Clip(string src, MediaInfo mi, Cut cut, Settings s, string work, Reframe.Result rf, bool hasAss, bool hasLut, BannerAsset banner, double bannerAtSec, string outFile, Action<double> progress)
+        public static void Clip(string src, MediaInfo mi, Cut cut, Settings s, string work, Reframe.Result rf, bool hasAss, bool hasLut, bool hasMask, BannerAsset banner, double bannerAtSec, string outFile, Action<double> progress)
         {
             int W = s.Width, H = s.Height, fps = s.Fps;
             double start = cut.Start, len = cut.Len;
             int N = (int)Math.Round(len * fps);
             var g = new StringBuilder();
             // Сначала выбрасываем лишние кадры, потом считаем дорогие фильтры только для нужных.
-            string v = "[0:v:0]" + mi.Pre + "fps=" + fps + ":start_time=0,";
+            // Каждый кусок берём с хвостом: хвост потом растворится в начале следующего куска.
+            string v = "[0:v:0]" + mi.Pre + "fps=" + fps + ":start_time=0,", mask = null; bool soft = false;
             if (cut.Segs.Count > 1)
             {
-                var sel = new StringBuilder(); foreach (Seg q in cut.Segs) { if (sel.Length > 0) sel.Append('+'); sel.Append("between(n\\," + (int)Math.Round((q.A - start) * fps) + "\\," + ((int)Math.Round((q.B - start) * fps) - 1) + ")"); }
+                var sel = new StringBuilder(); for (int i = 0; i < cut.Segs.Count; i++) { Seg q = cut.Segs[i]; int tail = Tail(cut, i); soft |= tail > 0; if (sel.Length > 0) sel.Append('+'); sel.Append("between(n\\," + (int)Math.Round((q.A - start) * fps) + "\\," + ((int)Math.Round((q.B - start) * fps) - 1 + tail) + ")"); }
                 v += "select=" + sel + ",";
             }
             v += "setpts=N/" + fps + "/TB,";
+            if (hasMask)
+            {   // размытие: сильно уменьшенный кадр накладывается только там, где маска белая
+                mask = "MASK"; int bw = Math.Max(8, mi.Width / 44 / 2 * 2), bh = Math.Max(8, mi.Height / 44 / 2 * 2);
+                v += "format=yuv420p,split[co][cb];\n[cb]scale=" + bw + ":" + bh + ":flags=area,gblur=sigma=0.8,scale=" + mi.Width + ":" + mi.Height + ":flags=bicubic[cs];\n[MASK:v:0]setpts=N/" + fps + "/TB,scale=" + mi.Width + ":" + mi.Height + ":flags=bilinear[cm];\n[co][cs][cm]maskedmerge,";
+            }
             if (rf != null)
             {
                 if (rf.CmdFile != null && new FileInfo(rf.CmdFile).Length > 0) v += "sendcmd=f=" + System.IO.Path.GetFileName(rf.CmdFile) + ",";
@@ -126,10 +157,11 @@ namespace Filmorez
             }
             else v += "scale=" + W + ":" + H + ":force_original_aspect_ratio=increase:flags=lanczos,crop=" + W + ":" + H;
             v += ",setsar=1";
-            if (hasLut) v += ",format=gbrp,lut1d=file=grade.cube";
+            if (hasLut) { string gc = System.IO.Path.Combine(work, "grade.cmd"); v += (File.Exists(gc) && new FileInfo(gc).Length > 0 ? ",sendcmd=f=grade.cmd" : "") + ",format=gbrp,lut1d@gr=file=grade.cube"; }
             v += ",format=yuv420p";
             if (s.SharpenAmount > 0.02) v += ",unsharp=5:5:" + Tools.F(s.SharpenAmount) + ":5:5:0.0";
             if (s.Atmosphere) v += ",eq=contrast=1.04:saturation=1.05,vignette=PI/5,noise=alls=6:allf=t";
+            if (soft) v += Dissolve(cut, fps, work);
             v += ",trim=end_frame=" + N + ",setpts=PTS-STARTPTS";
             if (hasAss) v += ",ass=captions.ass:fontsdir=fonts";
             g.Append(v + "[vs];\n");
@@ -138,7 +170,9 @@ namespace Filmorez
             var inputs = new List<string> { "-threads", Guard.Threads.ToString() }; inputs.AddRange(Tools.Hw(s, src));
             inputs.AddRange(new[] { "-ss", Tools.F(start), "-t", Tools.F(cut.End - start + 0.2), "-i", src });
             if (mi.HasAudio) inputs.AddRange(new[] { "-i", "sound.wav" });
-            string bi = mi.HasAudio ? "2" : "1", loud = s.NormalizeAudio ? ",loudnorm=I=" + Tools.F(s.Lufs) + ":TP=-1.0:LRA=" + Tools.F(Math.Max(4, s.Lra)) + ",aresample=48000" : "";
+            int ni = mi.HasAudio ? 2 : 1;
+            if (mask != null) { inputs.AddRange(new[] { "-f", "rawvideo", "-pix_fmt", "yuv420p", "-s", Censor.MW + "x" + Censor.MH, "-r", fps.ToString(), "-i", "mask.yuv" }); g.Replace("[MASK:", "[" + ni++ + ":"); }
+            string bi = ni.ToString(), loud = s.NormalizeAudio ? ",loudnorm=I=" + Tools.F(s.Lufs) + ":TP=-1.0:LRA=" + Tools.F(Math.Max(4, s.Lra)) + ",aresample=48000" : "";
             if (banner != null)
             {
                 int bf = (int)Math.Round(banner.Duration * fps);

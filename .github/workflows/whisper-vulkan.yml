@@ -1,0 +1,39 @@
+name: whisper-vulkan
+# Собирает whisper.cpp с Vulkan (работает на видеокартах AMD/NVIDIA/Intel) и кладёт в релиз "tools".
+# Filmorez сам скачивает его с видеокартой и пробует; если не вышло - работает на процессоре.
+on:
+  workflow_dispatch:
+  push:
+    paths: ['.github/workflows/whisper-vulkan.yml']
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: ggml-org/whisper.cpp
+          ref: v1.8.2
+          path: wcpp
+      - uses: jakoch/install-vulkan-sdk-action@v1
+        with:
+          vulkan_version: 1.4.309.0
+          install_runtime: true
+          cache: true
+          stripdown: true
+      - name: Build
+        shell: pwsh
+        run: |
+          cmake -S wcpp -B build -DGGML_VULKAN=ON -DBUILD_SHARED_LIBS=OFF -DWHISPER_BUILD_TESTS=OFF
+          cmake --build build --config Release -j 4 --target whisper-cli
+          New-Item -ItemType Directory -Force pkg | Out-Null
+          Get-ChildItem -Recurse build -Filter whisper-cli.exe | Select-Object -First 1 | Copy-Item -Destination pkg
+          Compress-Archive -Path pkg\* -DestinationPath whisper-vulkan-x64.zip
+      - name: Publish to release "tools"
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view tools >/dev/null 2>&1 || gh release create tools --prerelease --title "tools" --notes "Служебные сборки для Filmorez (скачиваются программой сами)." --target "$GITHUB_SHA"
+          gh release upload tools whisper-vulkan-x64.zip --clobber

@@ -16,12 +16,15 @@ namespace Filmorez
             try { var u = new System.Text.UTF8Encoding(false); Console.SetOut(new StreamWriter(Console.OpenStandardOutput(), u) { AutoFlush = true }); Console.SetError(new StreamWriter(Console.OpenStandardError(), u) { AutoFlush = true }); } catch (Exception) { }
             var files = new List<string>();
             Settings s = Settings.Load(IniPath);
-            bool gui = args.Length == 0; string shot = null;
+            bool gui = args.Length == 0; string shot = null, watch = null; bool once = false;
             for (int i = 0; i < args.Length; i++)
             {
                 string a = args[i];
                 if (a == "-h" || a == "--help" || a == "/?") { Help(); return 0; }
                 if (a == "--uishot" && i + 1 < args.Length) { gui = true; shot = args[++i]; continue; }
+                if (a == "--watch" && i + 1 < args.Length) { watch = args[++i]; continue; }
+                if (a == "--once") { once = true; continue; }
+                if (a == "--nocensor") { s.BlurAds = s.BlurDrugs = s.BlurSmoking = s.BlurWeapons = s.BlurAlcohol = s.BlurNude = false; continue; }
                 if (a == "--gui") { gui = true; continue; }
                 if (a == "--nocaptions") { s.Captions = false; continue; }
                 if (a == "--notrack") { s.Track = false; continue; }
@@ -38,6 +41,7 @@ namespace Filmorez
 #if !NOUI
             if (gui && Tools.Windows) return Ui.Show(s, files, shot);
 #endif
+            if (watch != null) return Watch(watch, s, once);
             if (files.Count == 0 && File.Exists(s.Reference))      // только разбор референса
             {
                 string sheet; Guard.Level = s.LoadLevel; Tools.Prepare(s, true); Style st = RefAnalyzer.Analyze(s.Reference, s, out sheet);
@@ -52,6 +56,22 @@ namespace Filmorez
                 return 0;
             }
             catch (Exception e) { Console.Error.WriteLine("ОШИБКА: " + e.Message); if (Environment.GetEnvironmentVariable("FILMOREZ_DEBUG") != null) Console.Error.WriteLine(e.ToString()); return 1; }
+        }
+
+        /// <summary>Конвейер без окна. once - разобрать то, что уже лежит, и выйти.</summary>
+        static int Watch(string dir, Settings s, bool once)
+        {
+            if (!Directory.Exists(dir)) { Console.Error.WriteLine("Нет папки: " + dir); return 2; }
+            var c = new Conveyor(dir); int idle = 0, bad = 0; Console.WriteLine("Слежу за папкой: " + c.Dir);
+            while (true)
+            {
+                string f = c.Next();
+                if (f == null) { if (once && ++idle > 2) return bad == 0 ? 0 : 1; System.Threading.Thread.Sleep(2000); continue; }
+                idle = 0; bool ok = false;
+                try { Console.WriteLine("Готово, роликов: " + Pipeline.Run(new[] { f }, s, null, null).Count); ok = true; }
+                catch (Exception e) { bad++; Console.Error.WriteLine("ОШИБКА: " + Path.GetFileName(f) + ": " + e.Message); }
+                c.Finish(f, ok, false);
+            }
         }
 
         public static bool IsVideo(string f)
@@ -71,7 +91,9 @@ namespace Filmorez
 Настройки (--Имя значение): Reference, LoadLevel soft|normal|fast, GradeStrength 0..1, SmartTitle 0|1, TitlePrefix, Mode auto|dialog|loud|all, Clips, ClipSeconds, RangeStart, RangeEnd,
   Language, WhisperModel tiny|base|small|medium, Width, Height, Fps, Crf, Encoder auto|nvenc|qsv|amf|cpu,
   BannerPath, BannerAt, BannerDim, OutputDir ...
-Флаги: --nocaptions  --notrack  --nobanner
+  SmoothCuts 0|1, HearMusic 0|1, BlurAds, BlurDrugs, BlurSmoking, BlurWeapons, BlurAlcohol, BlurNude 0|1
+Флаги: --nocaptions  --notrack  --nobanner  --nocensor
+Конвейер без окна: --watch папка  (с --once: разобрать, что лежит, и выйти)
 Субтитры: если рядом с фильмом лежит файл с тем же именем и .srt - берутся из него, иначе распознаются речью.");
         }
     }

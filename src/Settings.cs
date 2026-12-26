@@ -36,6 +36,20 @@ namespace Filmorez
 
         public bool SelfCheck = true;          // измерить готовый ролик и сравнить с референсом
 
+        // Монтаж и звук
+        public bool SmoothCuts = true;         // мягкие стыки: растворение прыжков, перетекание звука, границы по склейкам фильма
+        public bool HearMusic = true;          // слышать музыку, смех, выстрелы и не резать там, где нельзя
+
+        // Что размывать
+        public bool BlurAds = true;            // чужие баннеры, ссылки, логотипы поверх фильма
+        public bool BlurDrugs = true;          // шприцы, порошок, конопля
+        public bool BlurSmoking = true;        // сигареты
+        public bool BlurWeapons = true;        // пистолеты, ружья, ножи
+        public bool BlurAlcohol = false;       // бутылки спиртного
+        public bool BlurNude = true;           // нагота
+        public bool AnyCensor { get { return BlurAds || BlurDrugs || BlurSmoking || BlurWeapons || BlurAlcohol || BlurNude; } }
+
+        public bool Watch = false;             // конвейер включён
         public string WatchDir = "";           // конвейер: новые серии из этой папки режутся сами
 
         // Название

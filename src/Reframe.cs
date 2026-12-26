@@ -18,7 +18,7 @@ namespace Filmorez
         static double Clamp(double v, double a, double b) { return v < a ? a : v > b ? b : v; }
 
         /// <summary>null - кадр уже нужной пропорции, достаточно масштабировать.</summary>
-        public static Result Analyze(string src, MediaInfo mi, double start, double len, Settings s, string cmdFile, List<Seg> segs)
+        public static Result Analyze(string src, MediaInfo mi, double start, double len, Settings s, string cmdFile, Cut cut, List<double> shots)
         {
             int outW = s.Width, outH = s.Height, fps = s.Fps;
             double ar = (double)outW / outH, sw = mi.Width, sh = mi.Height;
@@ -31,7 +31,7 @@ namespace Filmorez
                 setInit(0.5, 0.5, 1); File.WriteAllText(cmdFile, ""); return res;
             }
             double rate = 2.5;
-            string[] hw = Tools.Hw(s, src);
+            string[] hw = Tools.Hw(s, src); List<Seg> segs = cut == null ? null : cut.Segs;
             Func<double, bool> need = null;
             if (segs != null) need = delegate(double t) { foreach (Seg g in segs) if (t + start > g.A - 0.45 && t + start < g.B + 0.45) return true; return false; };
             List<Seen> seen = Vision.Analyze(src, mi, start, len, rate, need, hw);
@@ -39,7 +39,7 @@ namespace Filmorez
             if (N == 0) { setInit(0.5, 0.5, 1); File.WriteAllText(cmdFile, ""); return res; }
 
             var cuts = new List<double> { 0 };
-            var cl = Scenes.Cuts(src, start, len, 0.15, mi.Pre, hw);
+            var cl = shots.ConvertAll(delegate(double c) { return c - start; });
             foreach (Seen q in seen)            // темные планы ffmpeg пропускает - добираем по резкой смене картинки
             {
                 if (q.Diff < 40) continue;
@@ -85,8 +85,7 @@ namespace Filmorez
             }
             if (segs != null)       // кадры ролика: только оставленные куски, время - по ролику
             {
-                var keep = new List<int>();
-                foreach (Seg g in segs) { int a = (int)Math.Round((g.A - start) * fps), b = (int)Math.Round((g.B - start) * fps); for (int f = a; f < b; f++) keep.Add(Math.Max(0, Math.Min(F - 1, f))); }
+                var keep = cut.Frames(fps).ConvertAll(delegate(int f) { return Math.Max(0, Math.Min(F - 1, f)); });
                 var X2 = new double[keep.Count]; var Y2 = new double[keep.Count]; var Z2 = new double[keep.Count];
                 for (int i = 0; i < keep.Count; i++) { X2[i] = X[keep[i]]; Y2[i] = Y[keep[i]]; Z2[i] = Z[keep[i]]; }
                 X = X2; Y = Y2; Z = Z2; F = keep.Count;

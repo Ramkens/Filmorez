@@ -65,11 +65,19 @@ namespace Filmorez
                 loud = Loud.Analyze(film, null, mi.Duration);
                 bool whole = s.RangeStart < 0 && s.Mode == "auto";
                 if (whole && Asr.Ready && Guard.WaitRam(2.5, "распознавание речи")) words = Story.Listen(film, mi, s, delegate(double v) { Events.S("listen", v, ""); fp(0.05 + 0.45 * v); });
+                words = Fixes.Apply(words);
                 Events.S("listen", 1, "");
+            }
+            Sense ear = null;
+            if (mi.HasAudio && s.HearMusic)
+            {
+                say("Ищу музыку"); ear = Sense.Analyze(film, mi.Duration, null);
+                if (ear != null) Log.W(string.Format(CultureInfo.InvariantCulture, "  музыка или песня без речи: {0:0} с, речь под музыку: {1:0} с", Sense.Total(ear.Songs), Sense.Total(ear.Under)));
+                if (ear != null && Events.Music != null) Events.Music(ear.Songs, ear.Under);
             }
             fp(0.5); say("Выбираю моменты"); Events.S("pick", 0, "");
             List<Cut> cuts = new List<Cut>();
-            if (words != null) cuts = Story.Plan(words, loud, scan, s, mi.Duration);
+            if (words != null) cuts = Story.Plan(words, loud, scan, s, mi.Duration, ear);
             if (cuts.Count == 0) cuts = Plain(film, mi, s, loud, words);
             if (cuts.Count == 0) throw new Exception("Не нашёл подходящих кусков");
             var plan = new List<PlannedClip>();
@@ -78,12 +86,14 @@ namespace Filmorez
             Events.S("pick", 1, "роликов: " + cuts.Count);
 
             var rnd = new Random();
+            try {
             for (int ci = 0; ci < cuts.Count; ci++)
             {
                 double c0 = 0.5 + 0.5 * ci / cuts.Count, c1 = 0.5 + 0.5 * (ci + 1) / cuts.Count;
                 string tag = (ci + 1) + " из " + cuts.Count; int n = ci;
-                One(film, mi, cuts[ci], ci + 1, s, st, outDir, rnd, outputs, delegate(double v) { fp(c0 + (c1 - c0) * v); Events.S("render", (n + v) / cuts.Count, "ролик " + tag); }, delegate(string t) { say("Ролик " + tag + ": " + t); });
+                One(film, mi, cuts[ci], ci + 1, s, st, ear, outDir, rnd, outputs, delegate(double v) { fp(c0 + (c1 - c0) * v); Events.S("render", (n + v) / cuts.Count, "ролик " + tag); }, delegate(string t) { say("Ролик " + tag + ": " + t); });
             }
+            } finally { Censor.Free(); }
         }
 
         /// <summary>Без понимания речи: ручной отрезок, весь фильм подряд, самые громкие места.</summary>
@@ -98,12 +108,13 @@ namespace Filmorez
             {
                 if (s.SnapToScenes && s.RangeStart < 0) { c.Start = Scenes.Snap(film, c.Start, 1.5); c.End = Math.Max(c.Start + 5, Scenes.Snap(film, c.End, 1.5)); }
                 var q = new Cut { Why = c.Why }; q.Segs.Add(new Seg { A = Math.Round(c.Start * 30) / 30, B = Math.Round(Math.Min(c.End, mi.Duration) * 30) / 30 }); r.Add(q);
-                if (words != null) foreach (Word w in words) if (w.S >= q.Start && w.E <= q.End) q.Words.Add(new Word { S = w.S - q.Start, E = w.E - q.Start, T = w.T, EndsSentence = w.EndsSentence, Exact = true });
+                if (words != null) foreach (Word w in words) if (w.S >= q.Start && w.E <= q.End) q.Src.Add(w);
+                q.Remap();
             }
             return r;
         }
 
-        static void One(string film, MediaInfo mi, Cut cut, int number, Settings s, Style st, string outDir, Random rnd, List<string> outputs, Action<double> cp, Action<string> say)
+        static void One(string film, MediaInfo mi, Cut cut, int number, Settings s, Style st, Sense ear, string outDir, Random rnd, List<string> outputs, Action<double> cp, Action<string> say)
         {
             string work = Path.Combine(Path.GetTempPath(), "filmorez_" + Guid.NewGuid().ToString("N").Substring(0, 8));
             Directory.CreateDirectory(work); var sw = System.Diagnostics.Stopwatch.StartNew(); double len = cut.Len;
@@ -111,8 +122,12 @@ namespace Filmorez
             {
                 if (cut.Words.Count == 0 && mi.HasAudio && Asr.Ready && s.Captions && Guard.WaitRam(2.5, "распознавание речи"))
                 {
-                    say("распознаю речь"); for (double t = 0; t < len; t += Asr.ChunkSeconds) foreach (Word w in Asr.Transcribe(film, cut.Start + t, Math.Min(Asr.ChunkSeconds, len - t), s, work)) { w.S += t; w.E += t; cut.Words.Add(w); }
+                    say("распознаю речь"); for (double t = 0; t < len; t += Asr.ChunkSeconds) foreach (Word w in Asr.Transcribe(film, cut.Start + t, Math.Min(Asr.ChunkSeconds, len - t), s, work)) { w.S += t + cut.Start; w.E += t + cut.Start; cut.Src.Add(w); }
+                    cut.Src = Fixes.Apply(cut.Src);
                 }
+                List<double> shots = Scenes.Cuts(film, cut.Start, cut.End - cut.Start + 0.5, 0.15, mi.Pre, Tools.Hw(s, film)).ConvertAll(delegate(double c) { return c + cut.Start; });
+                Smooth.Polish(cut, shots, ear, s); len = cut.Len; int soft = 0; foreach (Joint j in cut.Joints) if (j.Frames > 0) soft++;
+                string joints = "стыков " + cut.Joints.Count + ", из них с растворением " + soft + "; пауз оставлено: под музыку " + cut.KeptMusic + ", на смех, крик или удар " + cut.KeptReact; Log.W("  монтаж: " + joints);
                 bool hasAss = false; var cues = new List<Cue>();
                 if (s.Captions && st.Captions && cut.Words.Count > 0)
                 {
@@ -128,26 +143,32 @@ namespace Filmorez
                 say("придумываю название"); string title = Namer.Make(cut, film, st, s, work, number);
                 Log.W("Ролик " + number + ": " + title); cp(0.12);
                 say("кадрирую");
-                Reframe.Result rf = Reframe.Analyze(film, mi, cut.Start, cut.End - cut.Start, s, Path.Combine(work, "crop.cmd"), cut.Segs);
+                Reframe.Result rf = Reframe.Analyze(film, mi, cut.Start, cut.End - cut.Start, s, Path.Combine(work, "crop.cmd"), cut, shots);
                 if (rf != null) Log.W("  планов " + rf.Shots + ", камера на герое в " + rf.Faces + ", экраны " + rf.Screens + "; плашек " + cues.Count);
+                cp(0.2); var hidden = new List<string>(); bool mask = false;
+                if (s.AnyCensor)
+                {
+                    say("ищу рекламу и запрещённое"); List<Zone> zones = Censor.Analyze(film, mi, cut, shots, s, delegate(double v) { cp(0.2 + 0.1 * v); });
+                    mask = Censor.Mask(zones, cut, s.Fps, Path.Combine(work, "mask.yuv")); if (mask) hidden = Censor.Report(zones, cut); foreach (string h in hidden) Log.W("  размыто " + h); if (hidden.Count == 0) Log.W("  рекламы и запрещённого не нашёл");
+                }
                 cp(0.3); say("подгоняю цвет");
-                bool lut = Grade.Build(film, mi, cut, st, s, work);
+                bool lut = Grade.Build(film, mi, cut, st, s, work, shots);
                 if (mi.HasAudio) Sound.Cut(film, cut, Path.Combine(work, "sound.wav"));
                 cp(0.35);
                 BannerAsset banner = Render.PickBanner(s, rnd); double at = 0;
                 if (banner != null) { at = Render.BannerTime(cut, cues, len * s.BannerAt / 100); Log.W("  баннер " + Path.GetFileName(banner.Path) + " на " + Hms(at)); }
                 say("собираю видео");
                 string tmp = Path.Combine(work, "out.mp4"), dst = Unique(outDir, title);
-                Render.Clip(film, mi, cut, s, work, rf, hasAss, lut, banner, at, tmp, delegate(double v) { cp(0.35 + 0.65 * v); });
+                Render.Clip(film, mi, cut, s, work, rf, hasAss, lut, mask, banner, at, tmp, delegate(double v) { cp(0.35 + 0.65 * v); });
                 Score sc = null;
                 if (s.SelfCheck) { say("сверяю с референсом"); sc = Check.Run(tmp, st, s, work); Log.W("  сверка с референсом: " + sc.Total + " из 100"); }
                 File.Move(tmp, dst); outputs.Add(dst);
                 var sb = new StringBuilder();
-                sb.AppendLine(title); sb.AppendLine(); sb.AppendLine("Источник: " + Path.GetFileName(film)); sb.AppendLine("Фрагмент: " + Hms(cut.Start) + " - " + Hms(cut.End) + ", в ролике " + (int)len + " с"); sb.AppendLine("Почему выбран: " + cut.Why); sb.AppendLine(); if (sc != null) sb.AppendLine(Check.Text(sc)); sb.AppendLine(cut.Text);
+                sb.AppendLine(title); sb.AppendLine(); sb.AppendLine("Источник: " + Path.GetFileName(film)); sb.AppendLine("Фрагмент: " + Hms(cut.Start) + " - " + Hms(cut.End) + ", в ролике " + (int)len + " с"); sb.AppendLine("Почему выбран: " + cut.Why); sb.AppendLine("Монтаж: " + joints); if (hidden.Count > 0) sb.AppendLine("Размыто (проверьте перед публикацией):\r\n  " + string.Join("\r\n  ", hidden.ToArray())); sb.AppendLine(); if (sc != null) sb.AppendLine(Check.Text(sc)); sb.AppendLine(cut.Text);
                 File.WriteAllText(Path.ChangeExtension(dst, ".txt"), sb.ToString(), new UTF8Encoding(true));
                 string thumb = Path.Combine(Cache.For(film), "thumb_" + (int)cut.Start + ".jpg"), err;
                 Tools.Run(Tools.Ffmpeg, new[] { "-v", "error", "-nostdin", "-y", "-ss", Tools.F(Math.Min(2, len / 2)), "-i", dst, "-frames:v", "1", "-vf", "scale=240:-2", thumb }, null, out err, null);
-                if (Events.Clip != null) Events.Clip(new DoneClip { File = dst, Thumb = File.Exists(thumb) ? thumb : null, Title = title, Len = len, Match = sc == null ? -1 : sc.Total });
+                if (Events.Clip != null) Events.Clip(new DoneClip { File = dst, Thumb = File.Exists(thumb) ? thumb : null, Title = title, Len = len, Hidden = hidden.Count, Match = sc == null ? -1 : sc.Total });
                 Log.W("  готово за " + (int)sw.Elapsed.TotalSeconds + " с");
             }
             finally { if (Environment.GetEnvironmentVariable("FILMOREZ_KEEP") != null) Log.W("work " + work); else try { Directory.Delete(work, true); } catch (Exception) { } }

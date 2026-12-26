@@ -61,6 +61,16 @@
           </UniformGrid></Border>
           <Expander Header="Ещё настройки" Foreground="#C9CCD3" Margin="0,16,0,0" x:Name="More">
             <StackPanel Margin="4,10,4,4">
+              <TextBlock Text="Размывать в кадре" Style="{StaticResource H}" Margin="0,0,0,4"/>
+              <UniformGrid Columns="2">
+                <CheckBox x:Name="BAds" Content="Чужая реклама"/><CheckBox x:Name="BDrugs" Content="Наркотики"/>
+                <CheckBox x:Name="BSmoke" Content="Курение"/><CheckBox x:Name="BGuns" Content="Оружие"/>
+                <CheckBox x:Name="BNude" Content="Нагота"/><CheckBox x:Name="BAlco" Content="Алкоголь"/>
+              </UniformGrid>
+              <TextBlock Text="Монтаж" Style="{StaticResource H}" Margin="0,12,0,4"/>
+              <CheckBox x:Name="OSmooth" Content="Плавные стыки сцен"/>
+              <CheckBox x:Name="OMusic" Content="Не резать под музыку, смех и выстрелы"/>
+              <TextBlock Text="Остальное" Style="{StaticResource H}" Margin="0,12,0,4"/>
               <CheckBox x:Name="OCap" Content="Субтитры"/>
               <CheckBox x:Name="OMask" Content="Закрывать мат в субтитрах звёздочкой"/>
               <CheckBox x:Name="OTitle" Content="Умные названия (модель 2,5 ГБ, скачивается один раз)"/>
@@ -71,6 +81,7 @@
               <TextBox x:Name="OPrefix" Margin="0,4,0,10"/>
               <TextBlock Text="Язык речи: ru, en, uk, es, de, kk или auto" Style="{StaticResource D}"/>
               <TextBox x:Name="OLang" Margin="0,4,0,10"/>
+              <Button x:Name="WordsB" Content="Словарь имён и сленга" HorizontalAlignment="Left" Margin="0,0,0,10"/>
               <TextBlock Text="Куда сохранять (пусто: папка Filmorez рядом с фильмом)" Style="{StaticResource D}"/>
               <TextBox x:Name="OOut" Margin="0,4,0,10"/>
               <CheckBox x:Name="OWatch" Content="Конвейер: следить за папкой и резать новое самому"/>

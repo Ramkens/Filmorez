@@ -181,13 +181,14 @@ namespace Filmorez
     }
 
     public class PlannedClip { public double Start, End, OutLen; public string Why; }
-    public class DoneClip { public string File, Thumb, Title; public double Len, Match = -1; }
+    public class DoneClip { public string File, Thumb, Title; public double Len, Match = -1; public int Hidden; }
 
     /// <summary>События для окна: этапы, найденные моменты, готовые ролики, нагрузка.</summary>
     public static class Events
     {
         public static Action<string, double, string> Stage;          // id: tools|style|listen|scan|pick|render, доля 0..1, пояснение
         public static Action<string, double, List<PlannedClip>> Planned;   // фильм, длительность, моменты
+        public static Action<List<double[]>, List<double[]>> Music;   // музыка без речи, речь под музыку
         public static Action<Style, string> StyleReady;              // профиль, лист кадров референса (jpg) или null
         public static Action<DoneClip> Clip;
         public static Action<LoadInfo> Load;

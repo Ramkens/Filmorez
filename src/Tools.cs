@@ -76,6 +76,7 @@ namespace Filmorez
             FontsDir = Path.Combine(AppDir, "fonts");
             if (!Directory.Exists(FontsDir)) FontsDir = null;
             if (s.SmartTitle) Namer.Prepare(tools);
+            Censor.Prepare(s, tools);
             if (!needAsr) return;
             Sherpa = null; ParakeetDir = null;
             if (Parakeet.Supports(s.Language)) PrepareParakeet(tools);

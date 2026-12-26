@@ -21,7 +21,7 @@ namespace Filmorez
     public class Ui
     {
         readonly Window W; readonly Settings S; readonly List<string> _films = new List<string>(); Thread _work; string _lastOut;
-        double _dur; List<PlannedClip> _plan;
+        double _dur; List<PlannedClip> _plan; List<double[]> _songs, _under;
         static readonly string[][] Stages = { new[] { "tools", "Подготовка" }, new[] { "style", "Стиль" }, new[] { "scan", "Просмотр" }, new[] { "listen", "Речь" }, new[] { "pick", "Моменты" }, new[] { "render", "Сборка" } };
         readonly Dictionary<string, ProgressBar> _bars = new Dictionary<string, ProgressBar>(); readonly Dictionary<string, TextBlock> _notes = new Dictionary<string, TextBlock>();
         static readonly Brush Dim = B("#9BA0AB"), Acc = B("#F2B544"), Good = B("#6FCF97"), Line2 = B("#2B2E36");
@@ -55,6 +55,7 @@ namespace Filmorez
             F<Button>("Go").Click += delegate { Start(); }; F<Button>("Stop").Click += delegate { F<TextBlock>("Status").Text = "Останавливаю..."; Tools.KillAll(); };
             F<Button>("OpenOut").Click += delegate { Open(_lastOut ?? OutOf(_films.Count > 0 ? _films[0] : null)); };
             F<Button>("BannerDir").Click += delegate { string d = Path.Combine(Tools.AppDir, "banners"); Directory.CreateDirectory(d); Open(d); };
+            F<Button>("WordsB").Click += delegate { try { if (!File.Exists(Fixes.File)) File.WriteAllText(Fixes.File, Fixes.Sample, new System.Text.UTF8Encoding(true)); Open(Fixes.File); } catch (Exception e) { Log.W("Словарь: " + e.Message); } };
             F<Button>("CacheB").Click += delegate { if (Busy) return; if (MessageBox.Show(W, "Удалить сохранённый разбор фильмов и референса? Ролики не тронет.", "Кэш", MessageBoxButton.OKCancel) == MessageBoxResult.OK) { Cache.Clear(); CacheSize(); } };
             F<Grid>("LineBox").SizeChanged += delegate { DrawLine(); };
             Load();
@@ -63,6 +64,7 @@ namespace Filmorez
             Events.Stage = delegate(string id, double v, string t) { Do(delegate { Stage(id, v, t); }); };
             Events.StyleReady = delegate(Filmorez.Style st, string sh) { Do(delegate { ShowStyle(st, sh); }); };
             Events.Planned = delegate(string f, double d, List<PlannedClip> p) { Do(delegate { _dur = d; _plan = p; DrawLine(); }); };
+            Events.Music = delegate(List<double[]> a, List<double[]> b) { Do(delegate { _songs = a; _under = b; }); };
             Events.Clip = delegate(DoneClip c) { Do(delegate { AddClip(c); }); };
             Events.Load = delegate(LoadInfo l) { Do(delegate { Meters(l); }); };
             var tm = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
@@ -112,14 +114,16 @@ namespace Filmorez
             F<RadioButton>(S.Clips == 3 ? "N3" : S.Clips == 5 ? "N5" : S.Clips == 8 ? "N8" : S.Clips == 12 ? "N12" : "N0").IsChecked = true;
             F<RadioButton>(S.LoadLevel == "soft" ? "L0" : S.LoadLevel == "fast" ? "L2" : "L1").IsChecked = true;
             F<CheckBox>("OCap").IsChecked = S.Captions; F<CheckBox>("OMask").IsChecked = S.MaskSwear; F<CheckBox>("OTitle").IsChecked = S.SmartTitle; F<CheckBox>("OCheck").IsChecked = S.SelfCheck; F<CheckBox>("OBanner").IsChecked = S.BannerPath != "off";
-            F<TextBox>("OPrefix").Text = S.TitlePrefix; F<TextBox>("OLang").Text = S.Language; F<TextBox>("OOut").Text = S.OutputDir; F<CheckBox>("OWatch").IsChecked = false; F<TextBox>("OWatchDir").Text = S.WatchDir;
+            F<TextBox>("OPrefix").Text = S.TitlePrefix; F<TextBox>("OLang").Text = S.Language; F<TextBox>("OOut").Text = S.OutputDir; F<CheckBox>("OWatch").IsChecked = S.Watch; F<CheckBox>("OSmooth").IsChecked = S.SmoothCuts; F<CheckBox>("OMusic").IsChecked = S.HearMusic;
+            F<CheckBox>("BAds").IsChecked = S.BlurAds; F<CheckBox>("BDrugs").IsChecked = S.BlurDrugs; F<CheckBox>("BSmoke").IsChecked = S.BlurSmoking; F<CheckBox>("BGuns").IsChecked = S.BlurWeapons; F<CheckBox>("BNude").IsChecked = S.BlurNude; F<CheckBox>("BAlco").IsChecked = S.BlurAlcohol; F<TextBox>("OWatchDir").Text = S.WatchDir;
         }
         bool On(string n) { return F<CheckBox>(n).IsChecked == true; }
         void Save()
         {
             S.Clips = F<RadioButton>("N3").IsChecked == true ? 3 : F<RadioButton>("N5").IsChecked == true ? 5 : F<RadioButton>("N8").IsChecked == true ? 8 : F<RadioButton>("N12").IsChecked == true ? 12 : 0;
             S.LoadLevel = F<RadioButton>("L0").IsChecked == true ? "soft" : F<RadioButton>("L2").IsChecked == true ? "fast" : "normal";
-            S.Captions = On("OCap"); S.MaskSwear = On("OMask"); S.SmartTitle = On("OTitle"); S.SelfCheck = On("OCheck");
+            S.Captions = On("OCap"); S.MaskSwear = On("OMask"); S.SmartTitle = On("OTitle"); S.SelfCheck = On("OCheck"); S.SmoothCuts = On("OSmooth"); S.HearMusic = On("OMusic"); S.Watch = On("OWatch");
+            S.BlurAds = On("BAds"); S.BlurDrugs = On("BDrugs"); S.BlurSmoking = On("BSmoke"); S.BlurWeapons = On("BGuns"); S.BlurNude = On("BNude"); S.BlurAlcohol = On("BAlco");
             if (!On("OBanner")) S.BannerPath = "off"; else if (S.BannerPath == "off") S.BannerPath = "";
             S.TitlePrefix = F<TextBox>("OPrefix").Text.Trim(); if (S.TitlePrefix.Length == 0) S.TitlePrefix = "none"; S.Language = F<TextBox>("OLang").Text.Trim().ToLowerInvariant(); if (S.Language.Length == 0) S.Language = "auto";
             S.OutputDir = F<TextBox>("OOut").Text.Trim(); S.WatchDir = F<TextBox>("OWatchDir").Text.Trim();
@@ -134,44 +138,38 @@ namespace Filmorez
             Save(); Run(new List<string>(_films), null);
         }
 
-        void Run(List<string> films, Action<bool> after)
+        void Run(List<string> films, Action<bool, bool> after)
         {
             Settings s = S.Clone(); foreach (ProgressBar b in _bars.Values) b.Value = 0; foreach (TextBlock t in _notes.Values) t.Text = " ";
-            F<TextBox>("LogBox").Clear(); F<StackPanel>("Clips").Children.Clear(); F<TextBlock>("Empty").Visibility = Visibility.Visible; _plan = null; DrawLine();
+            F<TextBox>("LogBox").Clear(); F<StackPanel>("Clips").Children.Clear(); F<TextBlock>("Empty").Visibility = Visibility.Visible; _plan = null; _songs = _under = null; DrawLine();
             F<Button>("Go").Visibility = Visibility.Collapsed; F<Button>("Stop").Visibility = Visibility.Visible;
             _lastOut = OutOf(films[0]);
             _work = new Thread(delegate()
             {
-                string end; bool ok = false;
+                string end; bool ok = false, stopped = false;
                 try
                 {
                     List<string> r = Pipeline.Run(films, s, delegate(double v) { Do(delegate { F<TextBlock>("Pct").Text = (int)(v * 100) + "%"; }); }, delegate(string t) { Do(delegate { F<TextBlock>("Status").Text = t; }); });
                     end = "Готово, роликов: " + r.Count; ok = true;
                 }
-                catch (OperationCanceledException) { end = "Остановлено. Разбор сохранён, в следующий раз продолжу с этого места"; }
+                catch (OperationCanceledException) { stopped = true; end = "Остановлено. Разбор сохранён, в следующий раз продолжу с этого места"; }
                 catch (Exception e) { Log.W("ОШИБКА: " + e.Message); end = "Не получилось: " + e.Message.Split('\n')[0]; }
-                Do(delegate { _work = null; F<TextBlock>("Status").Text = end; F<TextBlock>("Pct").Text = ""; F<Button>("Go").Visibility = Visibility.Visible; F<Button>("Stop").Visibility = Visibility.Collapsed; CacheSize(); if (after != null) after(ok); });
+                Do(delegate { _work = null; F<TextBlock>("Status").Text = end; F<TextBlock>("Pct").Text = ""; F<Button>("Go").Visibility = Visibility.Visible; F<Button>("Stop").Visibility = Visibility.Collapsed; CacheSize(); if (after != null) after(ok, stopped); });
             });
             _work.IsBackground = true; _work.Start();
         }
 
         // ---------- конвейер: папка, из которой новые серии режутся сами ----------
-        readonly Dictionary<string, long> _sizes = new Dictionary<string, long>(); HashSet<string> _seen;
+        Conveyor _conv;
         void Watch()
         {
             string dir = F<TextBox>("OWatchDir").Text.Trim(); if (Busy || !On("OWatch") || !Directory.Exists(dir)) return;
-            string list = Path.Combine(Tools.AppDir, "watched.txt");
             try
             {
-                if (_seen == null) _seen = new HashSet<string>(File.Exists(list) ? File.ReadAllLines(list) : new string[0], StringComparer.OrdinalIgnoreCase);
-                foreach (string f in Directory.GetFiles(dir))
-                {
-                    if (!Program.IsVideo(f) || _seen.Contains(f)) continue;
-                    long n = new FileInfo(f).Length, was; bool same = _sizes.TryGetValue(f, out was) && was == n; _sizes[f] = n; if (!same || n == 0) continue;     // файл ещё копируется
-                    try { using (File.Open(f, FileMode.Open, FileAccess.Read, FileShare.Read)) { } } catch (IOException) { continue; }
-                    string film = f; _seen.Add(film); Save();
-                    Run(new List<string> { film }, delegate(bool ok) { try { File.AppendAllText(list, film + "\r\n"); } catch (Exception) { } }); return;
-                }
+                if (_conv == null || !string.Equals(_conv.Dir, Path.GetFullPath(dir), StringComparison.OrdinalIgnoreCase)) _conv = new Conveyor(dir);
+                Conveyor c = _conv; string film = c.Next(); if (film == null) return; Save();
+                // «Остановить» выключает и конвейер: иначе он через две секунды начнёт ту же серию снова
+                Run(new List<string> { film }, delegate(bool ok, bool stopped) { c.Finish(film, ok, stopped); if (stopped) F<CheckBox>("OWatch").IsChecked = false; });
             }
             catch (Exception e) { Log.W("Папка конвейера: " + e.Message); }
         }
@@ -195,12 +193,13 @@ namespace Filmorez
         {
             var c = F<Canvas>("Line"); c.Children.Clear(); bool on = _plan != null && _dur > 0; F<Grid>("LineBox").Visibility = on ? Visibility.Visible : Visibility.Collapsed; F<TextBlock>("LineText").Visibility = on ? Visibility.Visible : Visibility.Collapsed; if (!on) return;
             double w = Math.Max(10, F<Grid>("LineBox").ActualWidth); int n = 1;
+            for (int k = 0; k < 2; k++) { List<double[]> v = k == 0 ? _under : _songs; if (v != null) foreach (double[] q in v) { var m = new Border { Background = B(k == 0 ? "#3A5A7A" : "#5AA9F2"), Height = 3, Width = Math.Max(2, w * (q[1] - q[0]) / _dur) }; Canvas.SetLeft(m, w * q[0] / _dur); Canvas.SetTop(m, 31); c.Children.Add(m); } }
             foreach (PlannedClip p in _plan)
             {
                 var r = new Border { Background = Acc, CornerRadius = new CornerRadius(4), Height = 26, Width = Math.Max(5, w * (p.End - p.Start) / _dur - 2), ToolTip = Pipeline.Hms(p.Start) + " - " + Pipeline.Hms(p.End) + "\n" + p.Why, Child = new TextBlock { Text = n.ToString(), Foreground = B("#17140B"), FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } };
                 Canvas.SetLeft(r, w * p.Start / _dur + 1); Canvas.SetTop(r, 4); c.Children.Add(r); n++;
             }
-            F<TextBlock>("LineText").Text = "Найдено моментов: " + _plan.Count + " на " + Pipeline.Hms(_dur) + ". Наведите, чтобы увидеть, почему выбран.";
+            F<TextBlock>("LineText").Text = "Найдено моментов: " + _plan.Count + " на " + Pipeline.Hms(_dur) + ". Наведите, чтобы увидеть, почему выбран." + (_songs == null ? "" : " Снизу синим - музыка: яркая без речи, тусклая под речью.");
         }
 
         void AddClip(DoneClip d)
@@ -208,7 +207,7 @@ namespace Filmorez
             F<TextBlock>("Empty").Visibility = Visibility.Collapsed; string file = d.File; var g = new DockPanel { Margin = new Thickness(0, 0, 0, 14) };
             var pic = new Border { Width = 66, Height = 88, CornerRadius = new CornerRadius(6), Background = Line2, Margin = new Thickness(0, 0, 14, 0) }; ImageSource i = Img(d.Thumb); if (i != null) pic.Background = new ImageBrush(i) { Stretch = Stretch.UniformToFill };
             g.Children.Add(pic); var p = new StackPanel { VerticalAlignment = VerticalAlignment.Center }; p.Children.Add(new TextBlock { Text = d.Title, TextWrapping = TextWrapping.Wrap, MaxHeight = 40, TextTrimming = TextTrimming.CharacterEllipsis, ToolTip = d.Title });
-            var info = new TextBlock { Foreground = Dim, FontSize = 12.5, Margin = new Thickness(0, 3, 0, 6) }; info.Inlines.Add((int)d.Len / 60 + ":" + ((int)d.Len % 60).ToString("00")); if (d.Match >= 0) { info.Inlines.Add("   Как референс: "); info.Inlines.Add(new System.Windows.Documents.Run((int)d.Match + " из 100") { Foreground = d.Match >= 75 ? Good : Acc }); } p.Children.Add(info);
+            var info = new TextBlock { Foreground = Dim, FontSize = 12.5, Margin = new Thickness(0, 3, 0, 6) }; info.Inlines.Add((int)d.Len / 60 + ":" + ((int)d.Len % 60).ToString("00")); if (d.Match >= 0) { info.Inlines.Add("   Как референс: "); info.Inlines.Add(new System.Windows.Documents.Run((int)d.Match + " из 100") { Foreground = d.Match >= 75 ? Good : Acc }); } if (d.Hidden > 0) info.Inlines.Add("   Размыто мест: " + d.Hidden); p.Children.Add(info);
             var row = new StackPanel { Orientation = Orientation.Horizontal }; var play = new Button { Content = "Смотреть", Padding = new Thickness(10, 3, 10, 3), FontSize = 12.5 }; play.Click += delegate { Open(file); };
             var show = new Button { Content = "Показать файл", Padding = new Thickness(10, 3, 10, 3), FontSize = 12.5, Margin = new Thickness(8, 0, 0, 0) }; show.Click += delegate { try { Process.Start("explorer.exe", "/select,\"" + file + "\""); } catch (Exception) { } };
             row.Children.Add(play); row.Children.Add(show); p.Children.Add(row); g.Children.Add(p); F<StackPanel>("Clips").Children.Add(g);
@@ -231,8 +230,8 @@ namespace Filmorez
                 RenderPng(png.Replace(".png", "-empty.png"));
                 _films.Clear(); _films.Add("C:\\Фильмы\\Сериал S01E03 1080p.mkv"); _films.Add("C:\\Фильмы\\Сериал S01E04 1080p с очень длинным названием файла.mkv"); ListFilms();
                 foreach (string k in new[] { "tools", "style", "scan", "listen", "pick" }) Stage(k, 1, ""); Stage("render", 0.55, "ролик 2 из 3"); F<TextBlock>("Status").Text = "Ролик 2 из 3: собираю видео"; F<TextBlock>("Pct").Text = "71%";
-                _dur = 934; _plan = new List<PlannedClip> { new PlannedClip { Start = 64, End = 190 }, new PlannedClip { Start = 372, End = 480 }, new PlannedClip { Start = 550, End = 690 } }; DrawLine();
-                AddClip(new DoneClip { File = "x", Title = "(Тест видео) Решили открыть собственный банк, чтобы кинуть всех 😈 🏦 #криминал #фильм #кино", Len = 172, Match = 88 }); AddClip(new DoneClip { File = "x", Title = "Пришёл требовать долг и пожалел об этом 😅 💸 #комедия #фильм #кино", Len = 96, Match = 71 });
+                _dur = 934; _plan = new List<PlannedClip> { new PlannedClip { Start = 64, End = 190 }, new PlannedClip { Start = 372, End = 480 }, new PlannedClip { Start = 550, End = 690 } }; _songs = new List<double[]> { new double[] { 0, 58 }, new double[] { 880, 934 } }; _under = new List<double[]> { new double[] { 350, 470 } }; DrawLine();
+                AddClip(new DoneClip { File = "x", Title = "(Тест видео) Решили открыть собственный банк, чтобы кинуть всех 😈 🏦 #криминал #фильм #кино", Len = 172, Match = 88, Hidden = 2 }); AddClip(new DoneClip { File = "x", Title = "Пришёл требовать долг и пожалел об этом 😅 💸 #комедия #фильм #кино", Len = 96, Match = 71 });
                 Meters(new LoadInfo { Cpu = 46, RamTotal = 16, RamUsed = 9.3, VramTotal = 4, VramUsed = 1.1 }); F<TextBox>("LogBox").Text = "Нагрузка: до 10 из 16 потоков, приоритет ниже обычного\r\n  речь разобрана: слов 846, 58 с на 16 мин звука\r\n  сверка с референсом: 88 из 100";
                 W.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(delegate { RenderPng(png); Environment.Exit(0); }));
             };
